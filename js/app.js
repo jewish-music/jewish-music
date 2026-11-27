@@ -42,6 +42,17 @@
     if (dir === 'left') return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20" y1="12" x2="4" y2="12"/><polyline points="11 6 5 12 11 18"/></svg>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>';
   }
+  // Password eye: open eye when the password is hidden (tap to show),
+  // eye with a slash when it is showing (tap to hide).
+  function eyeSvg(showing) {
+    var slash = showing ? '<line x1="2" y1="2" x2="22" y2="22"/>' : '';
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' + slash + '</svg>';
+  }
+  // Password field with a little eye button to show/hide what was typed.
+  function pwField(id, placeholder, autocomplete) {
+    return '<div class="pw-wrap"><input id="' + id + '" class="txt" type="password" placeholder="' + placeholder + '"' + (autocomplete ? ' autocomplete="' + autocomplete + '"' : '') + '>' +
+      '<button type="button" class="pw-eye" data-action="toggle-pw" data-target="' + id + '" aria-label="Show password">' + eyeSvg(false) + '</button></div>';
+  }
   function toast(msg) {
     var t = document.createElement('div');
     t.className = 'toast'; t.textContent = msg;
@@ -196,7 +207,10 @@
       sources: 'Stream sources', signin: 'Sign In', admin: 'Admin Panel',
       activity: 'Activity', playlist: 'Playlist'
     };
-    $('#title').textContent = titles[p.route] || 'Jewish Music';
+    // v1.20: a settings section opened from the rows list shows its own
+    // name in the header (Account, Audio, ...), not "Jewish Music".
+    var sectionTitles = { account: 'Account', audio: 'Audio', playback: 'Playback', data: 'Data', filters: 'Filters', headphones: 'Headphones', about: 'About', changepw: 'Change password' };
+    $('#title').textContent = p.route === 'set' ? (sectionTitles[p.arg[0]] || 'Settings') : (titles[p.route] || 'Jewish Music');
     $('#backbtn').classList.toggle('show', p.route !== 'home');
     // v1.20 (fix): no search or menu buttons on the Admin Panel — he asked
     // for them to be taken off there (they were the two icons at the top
@@ -1084,27 +1098,39 @@
   }
 
   Screens.settings = function () {
-    var st = App.store, u = st.get('user');
-    // v1.20: Settings is in tabs, like the Admin Panel. Before this it was
-    // one long page (Account, Audio, Playback, Data, Filters, Headphones,
-    // About, PIN) — now tapping a tab shows only that section's options.
+    // v1.20: Settings is a list of rows. Tapping a row OPENS that section
+    // as its own screen (drill in) — the section does NOT open underneath
+    // the list. Back returns to this list.
     var tabs = [['account', 'Account'], ['audio', 'Audio'], ['playback', 'Playback'], ['data', 'Data'], ['filters', 'Filters'], ['headphones', 'Headphones'], ['about', 'About']];
-    var tab = App.settingsTab || 'account';
-    // v1.20 (fix): the tabs are ROWS, not pills — a vertical list of
-    // full-width rows, one per section, with a chevron. Tapping a row
-    // shows that section below. The open section's row is pink.
-    var h = '<div class="group settings-tabs">' + tabs.map(function (t) {
-      return '<button class="setrow' + (tab === t[0] ? ' on' : '') + '" data-action="settings-tab" data-tab="' + t[0] + '"><span class="mid"><span class="t">' + t[1] + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    return '<div class="group settings-tabs">' + tabs.map(function (t) {
+      return '<button class="setrow" data-nav="set/' + t[0] + '"><span class="mid"><span class="t">' + t[1] + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('') + '</div>';
+  };
+
+  // One settings section, opened as its own screen from the rows list.
+  Screens.set = function (arg) {
+    var st = App.store, u = st.get('user');
+    var tab = (arg && arg[0]) || 'account';
+    var h = '';
     if (tab === 'account') {
       h += '<div class="group"><h3>Account</h3>';
       if (u) {
         h += '<div class="setrow"><span class="ic">👤</span><span class="mid"><span class="t">' + esc(u.username) + '</span><span class="s">Signed in' + (u.isAdmin ? ' • Admin' : '') + '</span></span><button class="btn ghost" data-action="signout">Sign out</button></div>';
+        h += '<button class="setrow" data-nav="set/changepw"><span class="ic">🔒</span><span class="mid"><span class="t">Change password</span><span class="s">Set a new password for this account</span></span><span class="chev">' + chevSvg() + '</span></button>';
       } else {
         h += '<button class="setrow" data-nav="signin"><span class="ic">👤</span><span class="mid"><span class="t">Sign in</span><span class="s">Sync playlists, favorites and settings across devices</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }
       h += '<button class="setrow" data-nav="admin"><span class="ic">🛠</span><span class="mid"><span class="t">Admin Panel</span><span class="s">Control center — users, songs, lyrics, banner, activity</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
       h += '<div class="group"><h3>PIN lock</h3><div class="setrow"><span class="mid"><span class="t">PIN for filters</span><span class="s">' + (st.get('pin') ? 'PIN is set — changing Block videos / Women’s voices asks for it' : 'No PIN set') + '</span></span><button class="btn ghost" data-action="pin-setup">' + (st.get('pin') ? 'Change' : 'Set PIN') + '</button></div></div>';
+      return h;
+    }
+    if (tab === 'changepw') {
+      if (!u) return '<div class="group"><p style="color:var(--muted);line-height:1.5">Sign in first, then you can change your password.</p></div>';
+      h += '<div class="group"><h3>Change password</h3>' +
+        '<label class="fl">New password</label>' + pwField('cp-new', 'New password', 'new-password') +
+        '<label class="fl">Confirm new password</label>' + pwField('cp-confirm', 'Confirm new password', 'new-password') +
+        '<button class="btn block" data-action="changepw-go">Save new password</button>' +
+        '<div id="cp-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
       return h;
     }
     if (tab === 'audio') {
@@ -1229,7 +1255,7 @@
       '<p style="text-align:center;color:var(--muted);margin:10px 0 20px;line-height:1.5">Your playlists, favorites and settings<br>follow you across Android, iPhone and PC.</p>' +
       (connected ? '' : '<div class="lyr-note">The sign-in server is not connected yet (BACKEND_URL is not set). You can still use the whole app without signing in — sign-in will work once the backend is live.</div>') +
       '<label class="fl">Username</label><input id="si-user" class="txt" placeholder="Username" autocomplete="username">' +
-      '<label class="fl">Password</label><input id="si-pass" class="txt" type="password" placeholder="Password" autocomplete="current-password">' +
+      '<label class="fl">Password</label>' + pwField('si-pass', 'Password', 'current-password') +
       '<button class="btn block" data-action="signin-go">Sign in</button>' +
       '<button class="btn ghost block" data-action="signup-go">Create an account</button>' +
       '<div id="si-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
@@ -1280,7 +1306,7 @@
         '<p style="text-align:center;color:var(--muted);margin:10px 0 20px;line-height:1.5">' +
         (u ? 'You are signed in as ' + esc(u.username) + ', which is not an admin account. Sign in with an admin account.' : 'Sign in with an admin account to manage users, songs, lyrics and the announcement banner.') + '</p>' +
         '<label class="fl">Username</label><input id="si-user" class="txt" placeholder="Username" autocomplete="username">' +
-        '<label class="fl">Password</label><input id="si-pass" class="txt" type="password" placeholder="Password" autocomplete="current-password">' +
+        '<label class="fl">Password</label>' + pwField('si-pass', 'Password', 'current-password') +
         '<button class="btn block" data-action="admin-signin-go">Sign in</button>' +
         '<div id="si-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
     }
@@ -1301,7 +1327,7 @@
       var users = App._adminUsers || [];
       return '<div class="group"><h3>Add account</h3>' +
         '<label class="fl">Username</label><input id="au-user" class="txt" placeholder="Username">' +
-        '<label class="fl">Password</label><input id="au-pass" class="txt" type="password" placeholder="Password">' +
+        '<label class="fl">Password</label>' + pwField('au-pass', 'Password', '') +
         '<button class="btn block" data-action="admin-create-user">Create account</button></div>' +
         '<div class="group"><h3>Accounts (' + users.length + ')</h3>' +
         (users.length ? users.map(function (x) {
@@ -1524,8 +1550,28 @@
       });
       return;
     }
-    if (a === 'settings-tab') { App.settingsTab = d.tab; App.render(); return; }
     if (a === 'admin-tab') { App.adminTab = d.tab; App.render(); return; }
+    if (a === 'toggle-pw') {
+      var inp = document.getElementById(d.target);
+      if (!inp) return;
+      var showing = inp.type === 'password';
+      inp.type = showing ? 'text' : 'password';
+      t.innerHTML = eyeSvg(showing);
+      t.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+      inp.focus();
+      return;
+    }
+    if (a === 'changepw-go') {
+      var np = ($('#cp-new') || {}).value || '', cf = ($('#cp-confirm') || {}).value || '';
+      var msg = $('#cp-msg');
+      if (!np || np.length < 6) { if (msg) msg.textContent = 'Password must be at least 6 characters.'; return; }
+      if (np !== cf) { if (msg) msg.textContent = 'The two passwords do not match.'; return; }
+      App.api.changePassword(np).then(function (r) {
+        if (r && r.error) { if (msg) msg.textContent = String(r.error); return; }
+        toast('Password changed'); App.go('set/account');
+      });
+      return;
+    }
     if (a === 'admin-create-user') {
       var u = ($('#au-user') || {}).value || '', p = ($('#au-pass') || {}).value || '';
       if (!u.trim() || !p) { toast('Enter a username and password'); return; }
@@ -1903,8 +1949,14 @@
     $('#exit-no').addEventListener('click', App.hideExit);
     $('#exit-yes').addEventListener('click', function () {
       App.hideExit();
-      if (window.JM && window.JM.exitApp) { try { window.JM.exitApp(); } catch (e) {} }
-      else toast('Close the app to exit');
+      if (window.JM && window.JM.exitApp) { try { window.JM.exitApp(); } catch (e) {} return; }
+      // v1.20 (fix): on the website there is no native exit, so pressing
+      // "Exit" used to just show "Close the app to exit" and stay on the
+      // page. Now it actually leaves: window.close() first (works when
+      // the tab was opened by the app), and a blank page right after if
+      // the tab is still open — so the app is gone from the screen.
+      try { window.close(); } catch (e) {}
+      setTimeout(function () { location.href = 'about:blank'; }, 300);
     });
     window.addEventListener('hashchange', function () { App.render(); });
     document.addEventListener('keydown', function (e) {
