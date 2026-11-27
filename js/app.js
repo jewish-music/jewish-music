@@ -968,12 +968,19 @@
     var root = $('#np-root');
     if (!root || full) { if (App.route === 'nowplaying') { var m = $('#screen'); if (m && App.player.current) m.innerHTML = Screens.nowplaying(); } }
     // Move the web YouTube player into the video box when in video mode.
-    if (!App.player.native && App.player._web && App.player._web.player) {
-      var wrap = $('#np-ytwrap'), holder = $('#yt-holder'), el = document.getElementById('yt-player');
-      if (el) {
-        if (App.player.mode === 'video' && wrap) wrap.appendChild(el);
-        else if (holder && el.parentNode !== holder) holder.appendChild(el);
-        el.style.width = '100%'; el.style.height = '100%';
+    // v1.19: NEVER move the iframe with appendChild — moving a YouTube
+    // iframe reloads it and kills playback (black video, frozen position,
+    // Audio never resumed). _ensurePlayerIn recreates it in the right
+    // container at the same video + position instead, and is a no-op when
+    // it is already there.
+    if (!App.player.native && App.player._web) {
+      var wrap = document.getElementById('np-ytwrap');
+      var holder = document.getElementById('yt-holder');
+      var target = (App.player.mode === 'video' && wrap) ? wrap : holder;
+      if (target) {
+        try { App.player._web._ensurePlayerIn(target); } catch (e) {}
+        var el2 = document.getElementById('yt-player');
+        if (el2) { el2.style.width = '100%'; el2.style.height = '100%'; }
       }
     }
     updateProgressUI();
@@ -990,6 +997,11 @@
     }
     var pos = $('#np-pos'); if (pos) pos.textContent = fmtDur(p.position);
     var durEl = $('#np-dur'); if (durEl) durEl.textContent = fmtDur(p.duration);
+    // v1.19: the Play/Pause button text lives here now — 'state' events no
+    // longer rebuild the whole Now Playing screen (that destroyed the web
+    // YouTube iframe), so the button must stay correct on progress updates.
+    var pb = document.querySelector('#np-root .playbig');
+    if (pb) pb.textContent = p.playing ? '❚❚ Pause' : '▶ Play';
     // Mini-player ring + lyrics highlight follow playback.
     App.updateMiniPlayer();
     if (App.route === 'lyrics') App.highlightLyrics(p.position || 0);
@@ -1842,8 +1854,16 @@
       } catch (e) {}
       App.player.on(function (ev) {
         if (ev.type === 'progress') updateProgressUI();
-        else if (ev.type === 'track' || ev.type === 'state' || ev.type === 'mode' || ev.type === 'queue') {
+        else if (ev.type === 'track' || ev.type === 'mode' || ev.type === 'queue') {
           if (App.route === 'nowplaying') App.renderNowPlaying(true);
+          App.updateMiniPlayer();
+        } else if (ev.type === 'state') {
+          // v1.19: a state change (play/pause) must NOT rebuild the Now
+          // Playing screen. Rebuilding destroys the web YouTube iframe,
+          // and the recreate that follows fires PLAYING, which would
+          // rebuild again — a loop that left the video black and the
+          // position frozen. Just refresh the play/pause button.
+          if (App.route === 'nowplaying') updateProgressUI();
           App.updateMiniPlayer();
         } else if (ev.type === 'error') toast(ev.message || 'Could not play this song.');
         else if (ev.type === 'saveFile') {
@@ -1879,7 +1899,15 @@
       });
       if (!location.hash) location.hash = '#/home';
       App.render();
-      document.getElementById('loading').style.display = 'none';
+      // v1.19: App.render() replaces #screen — and #loading lives INSIDE
+      // #screen, so it is already gone here. The old unguarded
+      // getElementById('loading').style threw "Cannot read properties of
+      // null (reading 'style')" on EVERY successful boot, and the catch
+      // below misreported it as "Could not load the music catalog" (the
+      // catalog had loaded fine). On the Admin page it stuck, because
+      // nothing re-rendered after it; on Home it only flashed.
+      var ld = document.getElementById('loading');
+      if (ld) ld.style.display = 'none';
     }).catch(function (err) {
       var msg = '<div class="empty">Could not load the music catalog.<br>Check the connection and reopen the app.<br><span style="font-size:13px">' + esc(String(err && err.message || err)) + '</span></div>';
       var l = document.getElementById('loading');

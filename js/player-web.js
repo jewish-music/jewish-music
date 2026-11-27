@@ -20,6 +20,13 @@
     this.mode = 'audio'; this.shuffle = false; this.repeat = 'off';
     this.speed = 1; this.quality = 'auto'; this.sleepUntil = 0; this.sleepTimerId = null;
     this.current = null; this._progressId = null; this._pendingPlay = null;
+    // v1.19: resume state for the Audio/Video toggle. The YouTube iframe
+    // must NEVER be moved in the DOM (moving it reloads it and kills
+    // playback), so a mode switch recreates the player in the right
+    // container instead. _lastPos is the live position (updated by the
+    // progress ticker); _resumePos is the position a recreate must start
+    // at; _loadedVideoId is the video the live player last loaded.
+    this._lastPos = 0; this._loadedVideoId = null; this._resumePos = 0;
     this._loadAPI();
   }
   WebPlayer.prototype._loadAPI = function () {
@@ -34,11 +41,17 @@
       if (!self.ready && window.YT && window.YT.Player) self._create();
     }, 8000);
   };
-  WebPlayer.prototype._create = function () {
+  WebPlayer.prototype._create = function (parentEl) {
     var self = this;
     if (this.player) return;
-    var holder = document.getElementById('yt-holder');
-    if (!holder) { holder = document.createElement('div'); holder.id = 'yt-holder'; document.body.appendChild(holder); }
+    // v1.19: the player is created in the given container (the video box
+    // in video mode, the hidden holder in audio mode). It is NEVER moved
+    // afterwards — moving a YouTube iframe reloads it and kills playback.
+    var holder = parentEl;
+    if (!holder) {
+      holder = document.getElementById('yt-holder');
+      if (!holder) { holder = document.createElement('div'); holder.id = 'yt-holder'; document.body.appendChild(holder); }
+    }
     var div = document.createElement('div'); div.id = 'yt-player'; holder.appendChild(div);
     this.player = new YT.Player('yt-player', {
       width: '100%', height: '100%',
@@ -68,7 +81,11 @@
     var self = this; this._stopProgress();
     this._progressId = setInterval(function () {
       if (!self.player || !self.player.getCurrentTime) return;
-      self._emit('progress', { position: self.player.getCurrentTime(), duration: self.player.getDuration() || 0 });
+      var t = self.player.getCurrentTime();
+      // v1.19: remember the live position — a mode switch recreates the
+      // player and must resume from here, at the same second.
+      if (isFinite(t) && t >= 0) self._lastPos = t;
+      self._emit('progress', { position: t, duration: self.player.getDuration() || 0 });
     }, 500);
   };
   WebPlayer.prototype._stopProgress = function () { if (this._progressId) { clearInterval(this._progressId); this._progressId = null; } };
@@ -87,9 +104,26 @@
   WebPlayer.prototype.play = function (videoId, meta) {
     meta = meta || {};
     if (!this.ready || !this.player || !this.player.loadVideoById) { this._pendingPlay = [videoId, meta]; return; }
+    // v1.19: a different song than the one being resumed starts from 0 —
+    // a stale resume position from the previous song must never carry over.
+    // And a resume (same video, e.g. after a mode switch) must NOT emit a
+    // 'track' event: the song has not changed, and 'track' rebuilds the Now
+    // Playing screen, which destroys the iframe and recreates the player
+    // again — a loop that left the video black and the position frozen.
+    // Only a genuinely new song emits 'track' (the facade also emits one
+    // for a fresh song, so the UI still updates).
+    var isNew = videoId !== this._loadedVideoId;
+    if (isNew) this._resumePos = 0;
     this.current = { videoId: videoId, title: meta.title || '', artist: meta.artist || '', album: meta.album || '' };
-    this.player.loadVideoById(videoId);
-    this._emit('track', {});
+    // v1.19: a recreate (mode switch / screen rebuild) resumes at the
+    // saved position, at the same second; a fresh song starts at 0.
+    var start = (this._resumePos && isFinite(this._resumePos) && this._resumePos > 0) ? this._resumePos : 0;
+    this._resumePos = 0;
+    this._lastPos = start;
+    this._loadedVideoId = videoId;
+    if (start > 0) this.player.loadVideoById(videoId, start);
+    else this.player.loadVideoById(videoId);
+    if (isNew) this._emit('track', {});
     this._emit('state', { playing: true });
   };
   WebPlayer.prototype.playQueue = function (list, index) {
@@ -130,6 +164,38 @@
   WebPlayer.prototype.setAudioVideo = function (mode) {
     this.mode = mode;
     this._emit('mode', { mode: mode });
+  };
+  // v1.19: put the YouTube player in the right container WITHOUT moving
+  // the iframe. Moving a YouTube iframe in the DOM reloads it — the video
+  // goes black, playback stops, and the player API connection is lost, so
+  // switching back to Audio never resumed (the position froze, e.g. at
+  // 0:04, while the UI still showed Pause). Instead, when the player is
+  // missing or in the wrong container, destroy it and create a fresh one
+  // in the target container, loading the same video at the saved position
+  // so the toggle resumes at the same second. When it is already in the
+  // right container this is a no-op — no rebuild, no rebuffer.
+  WebPlayer.prototype._ensurePlayerIn = function (target) {
+    if (!target || !this.current || !this.current.videoId) return;
+    var el = document.getElementById('yt-player');
+    if (el && el.parentNode === target) return;
+    // Save the resume position from the live player when it still answers;
+    // otherwise fall back to the last position the progress ticker saw.
+    var pos = this._lastPos || 0;
+    try {
+      if (this.player && this.player.getCurrentTime) {
+        var t = this.player.getCurrentTime();
+        if (isFinite(t) && t > 0) pos = t;
+      }
+    } catch (e) {}
+    var vid = this.current.videoId, meta = this.current;
+    try { if (this.player && this.player.destroy) this.player.destroy(); } catch (e) {}
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    this.player = null; this.ready = false;
+    this._stopProgress();
+    this._loadedVideoId = vid;
+    this._resumePos = pos;
+    this._pendingPlay = [vid, meta];
+    this._create(target);
   };
   WebPlayer.prototype.setSleepTimer = function (minutes) {
     var self = this;
