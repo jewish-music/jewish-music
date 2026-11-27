@@ -61,7 +61,6 @@
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
     if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
-    if (/\b(acapella|acappella|a cappella|vocal)\b/.test(t)) return 'Acapella';
     if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
     if (/\byiddish\b/.test(t)) return 'Yiddish';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
@@ -71,11 +70,19 @@
   }
   function assignGenre(a) {
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
+    // Acapella is an ARTIST property, not a song property: only the
+    // artist name / hint (or a Choirs style) makes an artist an acapella
+    // artist. A song title like "(Acapella Version)" must NOT reclassify
+    // a whole band (8th Day) as acapella — that let ALL their songs
+    // through the Acapella Only filter. Acapella is checked here, on the
+    // name only, and is NOT in genreFromText below.
+    var nameHay = ((a.n || '') + ' ' + (a.h || '')).toLowerCase();
+    if (/\b(acapella|acappella|a cappella|vocal|choir)\b/.test(nameHay)) return 'Acapella';
+    if (a.g === 'Choirs') return 'Acapella';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
     var g = genreFromText(hay);
     if (g) return g;
-    if (a.g === 'Choirs') return 'Acapella';
     if (a.g === 'Bands') return 'Chasunah';
     if (a.g === 'Sephardi') return 'Israeli';
     return 'Nigunim';
@@ -162,14 +169,16 @@
       return s.artistId === artistId && this._passesAcapella(s);
     }, this);
   };
-  // v1.16: Sefira "Acapella Only" — when on, only songs whose artist's
-  // genre chip is Acapella pass. The flag is set from the store
-  // (app.js applySetting / boot); it used to be a dead switch — the
-  // toggle was stored but nothing filtered on it.
+  // v1.16: Sefira "Acapella Only" — when on, only vocal-only songs pass.
+  // STRICT (his call 2026-11-27): a song is acapella only if its OWN
+  // title/album says so (e.g. "Lo Yonum (Acapella Version)"). The artist
+  // genre is NOT used — a choir artist's unmarked songs may still have
+  // instruments, and "whatever says acapella, that's what it is".
   Catalog.prototype.acapellaOnly = false;
   Catalog.prototype._passesAcapella = function (s) {
     if (!this.acapellaOnly) return true;
-    return ((this.byId[s.artistId] || {}).g || '') === 'Acapella';
+    var t = ((s.title || '') + ' ' + (s.album || '') + ' ' + (s.search || '')).toLowerCase();
+    return /\b(acapella|acappella|a cappella|vocal)\b/.test(t);
   };
   Catalog.prototype.songById = function (videoId) {
     for (var i = 0; i < this.songs.length; i++) if (this.songs[i].videoId === videoId) return this.songs[i];
@@ -198,7 +207,16 @@
     return this.artists.filter(function (a) {
       if (voiceFilter === 'hide-women' && hasWomensVoice(a.sex)) return false;
       if (isHiddenSinger(a.n, hiddenSingers)) return false;
-      if (self.acapellaOnly && (a.g || '') !== 'Acapella') return false;
+      // Acapella Only (STRICT): show the artist only if at least one of
+      // their songs SAYS acapella in its title/album. Raw song arrays:
+      // [videoId, title, dur, search, ?, album, year].
+      if (self.acapellaOnly) {
+        var hasAcap = (a.songs || []).some(function (s) {
+          var t = ((s[1] || '') + ' ' + (s[5] || '') + ' ' + (s[3] || '')).toLowerCase();
+          return /\b(acapella|acappella|a cappella|vocal)\b/.test(t);
+        });
+        if (!hasAcap) return false;
+      }
       return true;
     });
   };
