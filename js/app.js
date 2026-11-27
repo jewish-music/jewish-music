@@ -219,6 +219,10 @@
     var sectionTitles = { account: 'Account', audio: 'Audio', playback: 'Playback', data: 'Data', filters: 'Filters', headphones: 'Headphones', about: 'About', changepw: 'Change password' };
     $('#title').textContent = p.route === 'set' ? (sectionTitles[p.arg[0]] || 'Settings') : (titles[p.route] || 'Jewish Music');
     $('#backbtn').classList.toggle('show', p.route !== 'home');
+    // v1.23: Now Playing fills the screen — the mini-player pill is hidden
+    // here, so the 110px bottom padding reserved for it is dropped and the
+    // photo grows to fill the space instead of leaving empty room below.
+    $('#screen').classList.toggle('np', p.route === 'nowplaying');
     // v1.20 (fix): no search or menu buttons on the Admin Panel — he asked
     // for them to be taken off there (they were the two icons at the top
     // right of the Admin Panel). The back arrow stays.
