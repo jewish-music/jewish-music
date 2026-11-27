@@ -192,6 +192,10 @@
 
   App.render = function () {
     var p = parseHash();
+    // Admin lives ONLY in the separate JM Admin app (admin.html sets
+    // window.JM_ADMIN_APP). The regular app has no admin panel at all —
+    // an #/admin link there goes Home.
+    if (p.route === 'admin' && !window.JM_ADMIN_APP) { location.hash = '#/home'; return; }
     App.route = p.route; App.routeArg = p.arg;
     // Track our own stack for the back rule (homepage = bottom).
     var key = p.route + '/' + p.arg.join('/');
@@ -1066,8 +1070,9 @@
       } else {
         body.innerHTML = '<div class="empty"><div class="big">♪</div>No lyrics for this song yet.<br>The Admin can add them from the Admin Panel.</div>' +
           // v1.16: the admin gets a shortcut straight to the lyrics form
-          // with this song's video ID filled in.
-          (App.store.get('user') && App.store.get('user').isAdmin ? '<button class="btn block" data-action="add-lyrics-here" style="margin-top:12px">Add lyrics for this song</button>' : '');
+          // with this song's video ID filled in. Only in the separate
+          // JM Admin app — the regular app has no admin panel.
+          (window.JM_ADMIN_APP && App.store.get('user') && App.store.get('user').isAdmin ? '<button class="btn block" data-action="add-lyrics-here" style="margin-top:12px">Add lyrics for this song</button>' : '');
       }
     }
     if (cached) { show(cached); return; }
@@ -1120,7 +1125,7 @@
       } else {
         h += '<button class="setrow" data-nav="signin"><span class="ic">👤</span><span class="mid"><span class="t">Sign in</span><span class="s">Sync playlists, favorites and settings across devices</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }
-      h += '<button class="setrow" data-nav="admin"><span class="ic">🛠</span><span class="mid"><span class="t">Admin Panel</span><span class="s">Control center — users, songs, lyrics, banner, activity</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
+      h += '</div>';
       h += '<div class="group"><h3>PIN lock</h3><div class="setrow"><span class="mid"><span class="t">PIN for filters</span><span class="s">' + (st.get('pin') ? 'PIN is set — changing Block videos / Women’s voices asks for it' : 'No PIN set') + '</span></span><button class="btn ghost" data-action="pin-setup">' + (st.get('pin') ? 'Change' : 'Set PIN') + '</button></div></div>';
       return h;
     }
@@ -1619,8 +1624,30 @@
     }
     if (a === 'admin-add-song') {
       var o = { youtubeUrl: ($('#as-url') || {}).value || '', title: ($('#as-title') || {}).value || '', artist: ($('#as-artist') || {}).value || '', album: ($('#as-album') || {}).value || '' };
-      if (!o.youtubeUrl || !o.title) { toast('Add a YouTube link and a title'); return; }
-      App.api.adminAddSong(o).then(function (r) { toast(r && r.error ? (r.error === 'no-backend' ? 'Backend not connected yet — saved locally for now' : String(r.error)) : 'Song added — everyone sees it'); });
+      if (!o.youtubeUrl) { toast('Add a YouTube link'); return; }
+      // v1.21: if the title is still empty (lookup in flight or failed),
+      // fetch the video info first so the song is added with its real title.
+      var doAdd = function (song) {
+        App.api.adminAddSong(song).then(function (r) { toast(r && r.error ? (r.error === 'no-backend' ? 'Backend not connected yet — saved locally for now' : String(r.error)) : 'Song added — everyone sees it'); });
+      };
+      if (!o.title) {
+        var m2 = o.youtubeUrl.match(/[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/);
+        var vid2 = m2 ? (m2[1] || m2[2]) : '';
+        if (!vid2) { toast('Add a YouTube link and a title'); return; }
+        toast('Looking up the song…');
+        App.api.videoInfo(vid2).then(function (r) {
+          if (r && r.ok && r.video) {
+            o.title = r.video.title || 'Untitled';
+            if (!o.artist) o.artist = r.video.channel || '';
+            var tEl = $('#as-title'); if (tEl) tEl.value = o.title;
+            var aEl = $('#as-artist'); if (aEl && !aEl.value) aEl.value = o.artist;
+          }
+          if (!o.title) { toast('Add a YouTube link and a title'); return; }
+          doAdd(o);
+        });
+        return;
+      }
+      doAdd(o);
       return;
     }
     if (a === 'admin-hide-song') {
@@ -1815,6 +1842,41 @@
       var seek = e.target;
       seek.style.setProperty('--fill', ((seek.value / Math.max(1, seek.max)) * 100) + '%');
       var pos = $('#np-pos'); if (pos) pos.textContent = fmtDur(parseFloat(seek.value) || 0);
+    }
+    // v1.21: Admin Add Song — paste a YouTube link and the title + singer
+    // fill themselves in. The video info comes from the server (Edge
+    // Function 'youtube'); the singer is matched to a catalog artist by
+    // channel name. The admin can still edit either field by hand.
+    if (e.target && e.target.id === 'as-url') {
+      var urlVal = (e.target.value || '').trim();
+      var m = urlVal.match(/[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/);
+      var vid = m ? (m[1] || m[2]) : '';
+      if (!vid || vid === window.__asLastVid) return;
+      window.__asLastVid = vid;
+      var titleEl = $('#as-title'), artistEl = $('#as-artist');
+      if (titleEl) titleEl.placeholder = 'Looking up the song…';
+      App.api.videoInfo(vid).then(function (r) {
+        if (!r || !r.ok || !r.video) {
+          if (titleEl) titleEl.placeholder = 'Song title';
+          return;
+        }
+        if (titleEl && !titleEl.value) titleEl.value = r.video.title || '';
+        if (titleEl) titleEl.placeholder = 'Song title';
+        var ch = r.video.channel || '';
+        if (artistEl && !artistEl.value && ch) {
+          var norm = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+          var chNorm = norm(ch);
+          var match = null;
+          (App.catalog.artists || []).forEach(function (a) {
+            if (match) return;
+            var aNorm = norm(a.n);
+            if (aNorm && (aNorm === chNorm || aNorm.indexOf(chNorm) === 0 || chNorm.indexOf(aNorm) === 0)) match = a;
+          });
+          if (match) artistEl.value = match.n;
+          else artistEl.value = ch;
+          artistEl.placeholder = match ? match.n : ch;
+        }
+      });
     }
   });
 
