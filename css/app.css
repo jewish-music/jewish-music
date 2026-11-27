@@ -259,6 +259,9 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 select.sel{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:14px}
 input.txt,textarea.txt{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px;font-size:15px;outline:none}
 input.txt:focus,textarea.txt:focus{border-color:var(--pink)}
+.pw-wrap{position:relative}
+.pw-wrap .txt{padding-right:48px}
+.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);background:none;border:none;cursor:pointer;padding:0}
 textarea.txt{min-height:90px;resize:vertical;line-height:1.5}
 label.fl{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:14px 2px 6px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--pink);color:var(--pink-text);font-weight:700;font-size:15px;padding:13px 22px;border-radius:999px}
@@ -301,10 +304,6 @@ label.fl{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margi
 .admin-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 14px}
 .admin-tabs button{flex:0 0 auto;padding:9px 16px;border-radius:999px;background:var(--card);font-weight:600;font-size:14px}
 .admin-tabs button.on{background:var(--pink);color:var(--pink-text)}
-/* v1.20 (fix): Settings tabs are ROWS, not pills. The open section's row
-   shows its name in pink so it is clear which section is showing. */
-.settings-tabs .setrow.on .t{color:var(--pink)}
-.settings-tabs .setrow.on .chev{color:var(--pink)}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:11px 2px;border-bottom:1px solid rgba(255,255,255,.05);font-size:14.5px}
 .kv b{font-weight:700}
 .kv span{color:var(--muted);text-align:right}
