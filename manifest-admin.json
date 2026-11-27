@@ -1,0 +1,23 @@
+{
+  "background_color": "#171210",
+  "description": "JM Admin \u2014 control center for Jewish Music: users, songs, lyrics, banner, curated playlists, activity.",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "name": "JM Admin",
+  "short_name": "JM Admin",
+  "start_url": "admin.html",
+  "theme_color": "#171210"
+}

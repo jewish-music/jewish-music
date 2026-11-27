@@ -1,0 +1,1892 @@
+/* Jewish Music — UI app. Single-page app: hash router, all screens.
+   Shared by the Android WebView and both web apps. */
+(function () {
+  'use strict';
+
+  var App = {
+    catalog: null, store: null, api: null, player: null,
+    route: 'home', routeArg: null, homeTab: 'music',
+    searchQ: '', lyricsCache: {}, lyricsPos: 0,
+    adminTab: 'users', settingsSection: null,
+    historyStack: [], // for the back rule
+    started: false
+  };
+  window.JMApp = App;
+
+  /* ---------- helpers ---------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function thumb(song) { return song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'); }
+  // v1.18: drawn SVG heart (Bobov Friends, 2026-11-22) — the text ♥/♡
+  // hearts render spindly in the phone's font. Filled pink when fav.
+  function heartSvg(fav, size) {
+    var s = size || 22;
+    var fill = fav ? 'currentColor' : 'none';
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="' + fill + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+  }
+  // v1.18: thick drawn arrows — the text › / → / ← glyphs render thin
+  // and spindly in the phone's font, same problem as the text hearts.
+  function chevSvg() {
+    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg>';
+  }
+  function arrowSvg(dir) {
+    if (dir === 'left') return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20" y1="12" x2="4" y2="12"/><polyline points="11 6 5 12 11 18"/></svg>';
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>';
+  }
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    document.getElementById('app').appendChild(t);
+    setTimeout(function () { t.remove(); }, 2600);
+  }
+  // Require Login (admin toggle): when ON, nobody plays without an account.
+  function requireLoginOk() {
+    if (App.store.get('requireLogin') && !App.store.get('user')) {
+      toast('Sign in to play');
+      return false;
+    }
+    return true;
+  }
+
+  // v1.16: per-user locks from the admin (profile row at sign-in). They
+  // used to be loaded and then ignored — the admin could block videos /
+  // women's voices / downloads for a user and nothing changed. Applied
+  // here on sign-in and on boot when a signed-in user is restored:
+  //   videos → Block videos forced ON, toggle locked
+  //   womenVoices → Women's voices forced hidden, toggle locked
+  //   downloads → downloads blocked (checked in the download action)
+  // Locks refresh at the next sign-in (the admin's force sign-out
+  // exists for that). Cleared on sign-out.
+  App.applyUserLocks = function () {
+    var u = App.store.get('user');
+    var locks = (u && u.locks) || {};
+    var al = { videos: !!locks.videos, womenVoices: !!locks.womenVoices, downloads: !!locks.downloads };
+    App.store.set('adminLocks', al);
+    if (al.videos) App.store.set('blockVideos', true);
+    if (al.womenVoices) App.store.set('voiceFilter', 'hide-women');
+    if (App.player) App.player._pushSettings();
+    if (al.videos) App.homeTab = 'music';
+  };
+  App.toast = toast; App.esc = esc; App.fmtDur = fmtDur;
+
+  function songRow(song, queueList, opts) {
+    opts = opts || {};
+    var idx = opts.index != null ? '<span class="idx">' + opts.index + '</span>' : '';
+    return '<button class="songrow" data-play="' + esc(song.videoId) + '">' +
+      idx + '<img loading="lazy" src="' + esc(thumb(song)) + '" alt="">' +
+      '<span class="mid"><span class="t">' + esc(song.title) + '</span>' +
+      '<span class="s" style="display:block">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + ' • ' + fmtDur(song.duration) + '</span></span>' +
+      (opts.showFav ? '<span class="heart' + (App.store.isFav(song.videoId) ? ' on' : '') + '" data-fav="' + esc(song.videoId) + '">' + heartSvg(App.store.isFav(song.videoId), 20) + '</span>' : '') +
+      '<span class="menu" data-menu="' + esc(song.videoId) + '">⋮</span></button>';
+  }
+  function vCard(song) {
+    return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(song.videoId) + '">' +
+      '<span class="thumb"><img loading="lazy" src="' + esc(thumb(song)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
+      '<span class="t" style="display:block">' + esc(song.title) + '</span>' +
+      '<span class="s" style="display:block">' + esc(song.artist) + ' • ' + fmtDur(song.duration) + '</span></button></div>';
+  }
+  function artistCard(a) {
+    return '<div class="acard"><button style="width:100%" data-singer="' + esc(a.id) + '">' +
+      '<span class="ring"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"></span>' +
+      '<span class="n" style="display:block">' + esc(a.n) + '</span></button></div>';
+  }
+  function secHead(title, listRoute) {
+    return '<div class="sec-head"><h2>' + esc(title) + '</h2>' +
+      (listRoute ? '<button class="arrow" data-nav="' + esc(listRoute) + '" aria-label="See all">' + arrowSvg('right') + '</button>' : '') + '</div>';
+  }
+  function rowX(inner) { return '<div class="row-x">' + inner + '</div>'; }
+
+  // Mix card cover: real art, not a blank maroon square. 2x2 collage of the
+  // first 4 song thumbs when there are 4+, else the top song's art, else emoji.
+  function mixCover(m, c) {
+    var songs = (m.songs || []).map(function (id) { return c.songById(id); }).filter(Boolean);
+    var thumbs = songs.slice(0, 4).map(function (s) { return thumb(s); });
+    var inner = '';
+    if (thumbs.length >= 4) {
+      inner = '<span class="collage">' + thumbs.map(function (t) {
+        return '<img loading="lazy" src="' + esc(t) + '" alt="">';
+      }).join('') + '</span>';
+    } else if (thumbs.length) {
+      inner = '<img loading="lazy" src="' + esc(thumbs[0]) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">';
+    } else {
+      inner = '<span class="big">' + esc(m.emoji || '♪') + '</span>';
+    }
+    return '<span class="mcover">' + inner + '<button class="mplay" data-action="play-mix" data-mix="' + esc(m.id) + '" aria-label="Play">▶</button></span>';
+  }
+
+  /* ---------- navigation / back rule ---------- */
+  App.isHome = function () { return App.route === 'home'; };
+  window.JMUI = { isHome: function () { return App.isHome(); } };
+
+  App.go = function (hash) {
+    if (location.hash === '#' + hash) { App.render(); return; }
+    location.hash = hash; // hashchange -> render
+  };
+  App.back = function () {
+    // v1.17: the exit prompt belongs to the HOMEPAGE, not to the bottom of
+    // the history stack. After Home -> X -> Home (via the nav bar) the
+    // stack was deep, so back on Home went back to X instead of asking
+    // "Do you want to exit?" — against the standing back rule.
+    if (App.isHome()) { App.showExit(); return; }
+    if (App.historyStack.length > 1) {
+      App.historyStack.pop();
+      App._navBack = true; // going back: restore the saved scroll position
+      history.back();
+    }
+    else App.showExit();
+  };
+  App.showExit = function () { $('#exitdlg').classList.add('show'); };
+  App.hideExit = function () { $('#exitdlg').classList.remove('show'); };
+
+  function parseHash() {
+    var h = (location.hash || '#/home').replace(/^#\/?/, '');
+    var parts = h.split('/');
+    return { route: parts[0] || 'home', arg: parts.slice(1).map(decodeURIComponent) };
+  }
+
+  // Scroll-position memory (v1.15): going INTO a screen starts at the top;
+  // going BACK restores where you were — same as Bobov Friends 1.22.
+  // Keyed by route; saves the vertical scroll + the sideways row scrolls.
+  App._scrollPos = {}; // route key -> {top, rows:[scrollLeft,...]}
+  App._currentKey = null;
+  App._navBack = false;
+
+  function saveScroll() {
+    var main = $('#screen');
+    if (!main || !App._currentKey) return;
+    var rows = [];
+    // v1.18: the genre chips row (.chips) scrolls sideways too — v1.15
+    // only remembered .row-x, so the chips jumped back to the start.
+    main.querySelectorAll('.row-x, .chips').forEach(function (r) { rows.push(r.scrollLeft); });
+    App._scrollPos[App._currentKey] = { top: main.scrollTop, rows: rows };
+  }
+  function restoreScroll(key) {
+    var main = $('#screen');
+    var saved = App._scrollPos[key];
+    if (!saved) { main.scrollTop = 0; return; }
+    main.scrollTop = saved.top || 0;
+    main.querySelectorAll('.row-x, .chips').forEach(function (r, i) {
+      if (saved.rows && i < saved.rows.length) r.scrollLeft = saved.rows[i];
+    });
+  }
+
+  App.render = function () {
+    var p = parseHash();
+    App.route = p.route; App.routeArg = p.arg;
+    // Track our own stack for the back rule (homepage = bottom).
+    var key = p.route + '/' + p.arg.join('/');
+    // Save where we were on the screen we are leaving.
+    saveScroll();
+    if (App.historyStack[App.historyStack.length - 1] !== key) App.historyStack.push(key);
+    if (App.historyStack.length > 30) App.historyStack.shift();
+    var titles = {
+      home: 'Home', search: 'Search', library: 'Library', playlists: 'Playlists',
+      favorites: 'Favorites', downloads: 'Downloads', settings: 'Settings',
+      nowplaying: 'Now Playing', lyrics: 'Lyrics', queue: 'Up Next',
+      singer: 'Singer', album: 'Album', list: 'Browse', eq: 'Audio & EQ',
+      sources: 'Stream sources', signin: 'Sign In', admin: 'Admin Panel',
+      activity: 'Activity', playlist: 'Playlist'
+    };
+    $('#title').textContent = titles[p.route] || 'Jewish Music';
+    $('#backbtn').classList.toggle('show', p.route !== 'home');
+    // v1.18: the bottom nav bar is gone — the drawer holds the nav.
+    // Highlight Home in the drawer when on Home, and show the account status.
+    document.querySelectorAll('#drawer .drawer-item').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.nav === 'home' && p.route === 'home');
+    });
+    var acctSub = $('#drawer-acct-sub');
+    if (acctSub) {
+      var du = App.store.get('user');
+      acctSub.textContent = du ? ('Logged in' + (du.isAdmin ? ' • Admin' : '')) : 'Not signed in';
+      acctSub.classList.toggle('in', !!du);
+    }
+    var main = $('#screen');
+    var fn = Screens[p.route] || Screens.home;
+    main.innerHTML = fn(p.arg);
+    // Back restores the saved position; forward (and first load) starts at the top.
+    if (App._navBack) restoreScroll(key); else main.scrollTop = 0;
+    App._navBack = false;
+    App._currentKey = key;
+    updateToTop();
+    afterRender(p.route, p.arg);
+    App.updateMiniPlayer();
+  };
+
+  function afterRender(route, arg) {
+    if (route === 'nowplaying') App.renderNowPlaying(true);
+    if (route === 'lyrics') App.renderLyrics();
+    if (route === 'search') {
+      var inp = $('#search-input');
+      if (inp) {
+        inp.value = App.searchQ;
+        inp.addEventListener('input', function () {
+          App.searchQ = inp.value;
+          var res = $('#search-results');
+          if (res) res.innerHTML = searchResultsHTML(App.searchQ);
+        });
+        if (App.searchQ) inp.focus();
+      }
+    }
+    // v1.18: Singers page search — filters the artists live as you type.
+    if (route === 'list' && arg && arg[0] === 'singers') {
+      var sinp = $('#singers-input');
+      if (sinp) {
+        sinp.addEventListener('input', function () {
+          App.singersQ = sinp.value;
+          var sres = $('#singers-results');
+          if (sres) sres.innerHTML = singersResultsHTML();
+        });
+      }
+    }
+    if (route === 'eq') bindEQ();
+    if (route === 'admin') App.bindAdmin();
+    if (route === 'signin') bindSignin();
+  }
+
+  /* ---------- global click delegation ---------- */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-nav],[data-play],[data-singer],[data-album],[data-fav],[data-menu],[data-artist-menu],[data-action]');
+    if (!t) return;
+    if (t.dataset.artistMenu) { e.stopPropagation(); openArtistMenu(t.dataset.artistMenu); return; }
+    if (t.dataset.nav) {
+      e.preventDefault();
+      hideSheet(); hideDrawer(); // v1.18: a drawer item must not stay open over the next screen
+      var nav = t.dataset.nav.replace(/^#\/?/, '');
+      if (nav === 'account') { App.go(App.store.get('user') ? 'settings' : 'signin'); return; }
+      App.go(nav); return;
+    }
+    if (t.dataset.play) {
+      hideSheet(); // a sheet (e.g. new-songs results) must not stay over the next screen
+      var song = App.catalog.songById(t.dataset.play);
+      if (song) {
+        if (!requireLoginOk()) { App.go('signin'); return; }
+        var q = currentQueue();
+        App.player.playSong(song, q.length ? q : [song]);
+        if (App.route !== 'nowplaying') App.go('nowplaying');
+      }
+      return;
+    }
+    if (t.dataset.singer) { hideSheet(); App.go('singer/' + encodeURIComponent(t.dataset.singer)); return; }
+    if (t.dataset.album) { hideSheet(); var av = t.dataset.album, sl = av.indexOf('/'); App.go('album/' + encodeURIComponent(av.slice(0, sl)) + '/' + encodeURIComponent(av.slice(sl + 1))); return; }
+    if (t.dataset.fav) {
+      e.stopPropagation();
+      var on = App.store.toggleFav(t.dataset.fav);
+      t.classList.toggle('on', on);
+      // v1.18: the heart is a drawn SVG now — re-render it so the fill
+      // flips (outline ↔ filled) when tapped.
+      t.innerHTML = heartSvg(on, t.classList.contains('roundbtn') ? 22 : 20);
+      if (t.classList.contains('roundbtn')) t.style.color = on ? 'var(--pink)' : '#3a2028';
+      toast(on ? 'Added to Favorites' : 'Removed from Favorites');
+      App.syncSoon();
+      // v1.17: on the Favorites screen the row itself must disappear
+      // when unfavorited — the old code left it visible until the next
+      // navigation. Other screens just flip the heart.
+      if (App.route === 'favorites') App.render();
+      return;
+    }
+    if (t.dataset.menu) { e.stopPropagation(); openSongMenu(t.dataset.menu); return; }
+    if (t.dataset.action) { handleAction(t.dataset.action, t.dataset); return; }
+  });
+
+  function currentQueue() {
+    // The queue for "play" taps: the list currently on screen, if we know it.
+    return App._lastList || [];
+  }
+
+  function openSongMenu(videoId) {
+    var song = App.catalog.songById(videoId);
+    if (!song) return;
+    var pls = App.store.get('playlists');
+    var items = pls.map(function (p) { return '<button class="setrow" data-action="add-to-playlist" data-pl="' + esc(p.id) + '" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">＋ ' + esc(p.name) + '</span></span></button>'; }).join('');
+    showSheet('<h3 style="margin-bottom:6px">' + esc(song.title) + '</h3>' +
+      '<div style="color:var(--muted);margin-bottom:12px">' + esc(song.artist) + '</div>' +
+      '<button class="setrow" data-action="fav" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">' + heartSvg(App.store.isFav(videoId), 18) + ' ' + (App.store.isFav(videoId) ? 'Remove from Favorites' : 'Add to Favorites') + '</span></span></button>' +
+      '<button class="setrow" data-action="play-next" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">▶ Play next</span></span></button>' +
+      '<button class="setrow" data-action="share" data-song="' + esc(videoId) + '"><span class=\"mid\"><span class=\"t\">↗ Share</span></span></button>' +
+      '<button class=\"setrow\" data-action=\"save-file\" data-song=\"' + esc(videoId) + '\"><span class=\"mid\"><span class=\"t\">⬇ Save file</span></span></button>' +
+      '<button class="setrow" data-action="download" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
+      '<button class="setrow" data-action="new-playlist" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">＋ New playlist with this song</span></span></button>' +
+      (items || '<div class="empty" style="padding:16px">No playlists yet — create one first.</div>'));
+  }
+
+  function showSheet(html) {
+    hideSheet();
+    var d = document.createElement('div');
+    d.id = 'sheet';
+    d.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:flex-end;justify-content:center';
+    d.innerHTML = '<div style="background:var(--card2);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:75%;overflow-y:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom))">' + html +
+      '<button class="btn ghost block" data-action="close-sheet">Close</button></div>';
+    d.addEventListener('click', function (e) { if (e.target === d) hideSheet(); });
+    document.getElementById('app').appendChild(d);
+  }
+  function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
+
+  // v1.18: side drawer (replaces the bottom nav bar). Opened by the
+  // hamburger; closes when an item is tapped, the backdrop is tapped,
+  // or the hamburger is tapped again. Must never stay open over the
+  // next screen (same rule as the More sheet).
+  function openDrawer() {
+    var dr = $('#drawer'), bd = $('#drawer-backdrop');
+    if (dr) dr.classList.add('open');
+    if (bd) bd.classList.add('show');
+  }
+  function hideDrawer() {
+    var dr = $('#drawer'), bd = $('#drawer-backdrop');
+    if (dr) dr.classList.remove('open');
+    if (bd) bd.classList.remove('show');
+  }
+  App.openDrawer = openDrawer;
+  App.closeDrawer = hideDrawer;
+
+  // v1.18: back-to-top arrow on all long lists. Shows once the screen
+  // has scrolled down; tapping it jumps straight back to the top.
+  function updateToTop() {
+    var main = $('#screen'), btn = $('#totop');
+    if (!main || !btn) return;
+    btn.classList.toggle('show', main.scrollTop > 300);
+  }
+
+  function handleAction(action, d) {
+    if (action === 'close-sheet') { hideSheet(); return; }
+    if (action === 'fav') {
+      var on = App.store.toggleFav(d.song);
+      toast(on ? 'Added to Favorites' : 'Removed from Favorites'); hideSheet(); App.render(); return;
+    }
+    if (action === 'share') {
+      var song = App.catalog.songById(d.song);
+      var url = 'https://www.youtube.com/watch?v=' + d.song;
+      if (navigator.share) navigator.share({ title: song ? song.title : 'Jewish Music', text: song ? (song.title + ' — ' + song.artist) : '', url: url }).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Link copied'); });
+      hideSheet(); return;
+    }
+    if (action === 'save-file') {
+      // v1.11: save the real audio/video file to Downloads (real file, can be
+      // moved to an SD card). Saves in the current Audio/Video mode.
+      var s = App.catalog.songById(d.song) || App.player.current;
+      if (!s) { toast('Nothing to save'); hideSheet(); return; }
+      toast('Saving file…');
+      App.player.saveFile(s, App.player.mode === 'video');
+      hideSheet(); return;
+    }
+    if (action === 'play-next') {
+      // v1.16: REAL play-next — the old code only showed a toast and
+      // queued nothing. Inserts after the current track (JS + native).
+      var sNext = App.catalog.songById(d.song);
+      if (!sNext) { toast('Song not found'); hideSheet(); return; }
+      App.player.playNext(sNext);
+      toast('Will play next: ' + sNext.title); hideSheet(); return;
+    }
+    if (action === 'download') {
+      // v1.16: offline download — the feature existed natively but no
+      // button anywhere called it, so nothing could ever be downloaded.
+      var sDl = App.catalog.songById(d.song) || App.player.current;
+      if (!sDl) { toast('Nothing to download'); hideSheet(); return; }
+      var alDl = App.store.get('adminLocks') || {};
+      if (alDl.downloads) { toast('Downloads are blocked for your account'); hideSheet(); return; }
+      if (!App.player.native) { toast('Downloading works in the Android app'); hideSheet(); return; }
+      if (App.store.isDownloaded(sDl.videoId)) { toast('Already downloaded'); hideSheet(); return; }
+      toast('Downloading for offline…');
+      App.player.download(sDl);
+      hideSheet(); return;
+    }
+    if (action === 'new-playlist') {
+      var p = App.store.createPlaylist('My Playlist ' + (App.store.get('playlists').length + 1));
+      App.store.addToPlaylist(p.id, d.song);
+      toast('Added to ' + p.name); hideSheet(); App.render(); return;
+    }
+    if (action === 'add-to-playlist') {
+      App.store.addToPlaylist(d.pl, d.song);
+      toast('Added to playlist'); hideSheet(); App.syncSoon(); return;
+    }
+    if (action === 'create-playlist') {
+      var name = ($('#new-pl-name') || {}).value || '';
+      if (!name.trim()) { toast('Give the playlist a name'); return; }
+      App.store.createPlaylist(name.trim());
+      toast('Playlist created'); App.render(); return;
+    }
+    if (action === 'delete-playlist') {
+      App.store.deletePlaylist(d.pl); toast('Playlist deleted'); App.render(); return;
+    }
+    if (action === 'export-playlists') {
+      // v1.16: in the APK a blob-URL download does nothing (the WebView
+      // has no DownloadListener), so export through the bridge instead —
+      // the real JSON file lands in Downloads. Web keeps the blob path.
+      if (App.player.native) {
+        var saved = App.player._call('saveTextFile', ['jewish-music-playlists.json', App.store.exportPlaylists(), 'application/json']);
+        toast(saved ? 'Playlists exported to Downloads: ' + saved : 'Could not export playlists');
+        return;
+      }
+      var blob = new Blob([App.store.exportPlaylists()], { type: 'application/json' });
+      // v1.17: guard the blob path — if createObjectURL is unavailable the
+      // old code threw an uncaught TypeError.
+      try {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'jewish-music-playlists.json'; a.click();
+        toast('Playlists exported');
+      } catch (e) { toast('Could not export playlists'); }
+      return;
+    }
+    if (action === 'sleep') { App.player.setSleepTimer(parseInt(d.min, 10) || 0); App.renderNowPlaying(); toast(d.min === '0' ? 'Sleep timer off' : 'Sleep timer: ' + d.min + ' min'); return; }
+    if (action === 'quality') { App.player.setVideoQuality(d.q); App.renderNowPlaying(); toast('Quality: ' + d.q); return; }
+    if (action === 'speed') { App.player.setSpeed(parseFloat(d.v)); App.renderNowPlaying(); toast('Speed: ' + d.v + '×'); return; }
+    if (action === 'toggle-shuffle') { App.player.setShuffle(!App.player.shuffle); App.renderNowPlaying(); return; }
+    if (action === 'toggle-repeat') {
+      var next = App.player.repeat === 'off' ? 'all' : (App.player.repeat === 'all' ? 'one' : 'off');
+      App.player.setRepeat(next); App.renderNowPlaying(); return;
+    }
+    if (action === 'toggle-mode') { App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return; }
+    if (action === 'toggle-play') { App.player.toggle(); App.renderNowPlaying(); return; }
+    if (action === 'next') { App.player.next(); return; }
+    if (action === 'prev') { App.player.prev(); return; }
+    if (action === 'stop-mini') { App.player.stop(); App.updateMiniPlayer(); return; }
+    if (action === 'open-lyrics') { App.go('lyrics'); return; }
+    if (action === 'open-queue') { App.go('queue'); return; }
+    if (action === 'home-tab') { App.homeTab = d.tab; App.render(); return; }
+    if (action === 'play-mix') {
+      var mix = App._mixes.filter(function (m) { return m.id === d.mix; })[0];
+      if (mix) {
+        var songs = mix.songs.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+        if (!requireLoginOk()) { App.go('signin'); return; }
+        App.player.playMix(songs);
+        App.go('nowplaying');
+      } else {
+        // Curated playlists (from the admin) are not in _mixes — play them here.
+        var cur = (App.store.get('curated') || []).filter(function (p) { return p.id === d.mix; })[0];
+        if (cur) {
+          var csongs = (cur.songs || []).map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+          if (!csongs.length) { toast('No songs in this playlist yet'); return; }
+          if (!requireLoginOk()) { App.go('signin'); return; }
+          App.player.playMix(csongs);
+          App.go('nowplaying');
+        }
+      }
+      return;
+    }
+    if (action === 'clear-cache') {
+      // v1.16: report the real freed space (native returns bytes).
+      var freed = App.player._call('clearCache');
+      if (typeof freed === 'number' && freed > 0) toast('Cache cleared — freed ' + (freed / 1048576).toFixed(1) + ' MB');
+      else toast('Cache cleared');
+      App.render(); return;
+    }
+    if (action === 'check-new-songs') {
+      // v1.16: the old code called searchNewSongs('','') and dropped the
+      // results. Now it pulls for the user's top artists and shows what
+      // it found (see App.checkNewSongs / App.onNewSongsResult).
+      App.checkNewSongs();
+      return;
+    }
+  }
+
+  /* ---------- screens ---------- */
+  var Screens = {};
+  App.Screens = Screens;
+
+  function homeMusicHTML() {
+    var c = App.catalog, st = App.store;
+    var vf = st.get('voiceFilter');
+    var banner = st.get('banner');
+    var mixes = st.smartMixes(c);
+    App._mixes = mixes;
+    var quick = c.latestReleases(8, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+    App._lastList = quick;
+    var latest = c.latestReleases(12, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+    var artists = c.visibleArtists(vf, App.store.get('hiddenArtists')).slice(0, 20);
+    var curated = st.get('curated') || [];
+    var genres = ['Chasunah', 'Nigunim', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids'];
+    var h = '';
+    if (banner) h += '<div class="banner"><b>Announcement</b>' + esc(banner) + '</div>';
+    h += '<div class="tabs"><button class="tab on" data-action="home-tab" data-tab="music">Music</button>' +
+      (st.get('blockVideos') ? '' : '<button class="tab" data-action="home-tab" data-tab="video">Videos</button>') + '</div>';
+    // v1.18: Genres is the FIRST thing on Home, before Smart Mixes.
+    h += '<div class="sec">' + secHead('Genres', 'list/genres') +
+      '<div class="chips">' + genres.map(function (g) { return '<button class="chip" data-nav="list/genre/' + encodeURIComponent(g) + '"><span class="ic">♪</span>' + esc(g) + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="sec">' + secHead('Smart Mixes For You', 'list/mixes') +
+      rowX(mixes.map(function (m) {
+        return '<div class="mixcard" data-nav="list/mix/' + esc(m.id) + '" style="cursor:pointer">' +
+          mixCover(m, c) +
+          '<span class="t" style="display:block">' + esc(m.title) + '</span>' +
+          '<span class="s" style="display:block">' + esc(m.sub) + '</span></div>';
+      }).join('')) + '</div>';
+    if (curated.length) {
+      h += '<div class="sec">' + secHead('Curated Playlists', 'list/curated') +
+        rowX(curated.map(function (p) {
+          return '<div class="mixcard" data-nav="list/mix/' + esc(p.id) + '" style="cursor:pointer">' +
+            mixCover({ id: p.id, songs: p.songs || [], emoji: '🎵' }, c) +
+            '<span class="t" style="display:block">' + esc(p.name) + '</span>' +
+            '<span class="s" style="display:block">' + (p.songs || []).length + ' songs • by the Admin</span></div>';
+        }).join('')) + '</div>';
+    }
+    h += '<div class="sec">' + secHead('Quick Picks', 'list/quickpicks') +
+      '<div class="vlist">' + quick.map(function (s) { return songRow(s, quick, { showFav: true }); }).join('') + '</div></div>';
+    h += '<div class="sec">' + secHead('Latest Releases', 'list/latest') +
+      rowX(latest.map(function (s) {
+        return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(s.videoId) + '">' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(thumb(s)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
+          '<span class="t" style="display:block">' + esc(s.title) + '</span>' +
+          '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + (s.year || '') + '</span></button></div>';
+      }).join('')) + '</div>';
+    h += '<div class="sec">' + secHead('Singers', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
+    h += '<div class="sec">' + secHead('Albums', 'list/albums') +
+      rowX(c.visibleAlbums().slice(0, 12).map(function (al) {
+        return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
+          '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
+          '<span class="s" style="display:block">' + esc(al.artist) + ' • ' + al.count + ' songs</span></button></div>';
+      }).join('')) + '</div>';
+    return h;
+  }
+
+  function homeVideoHTML() {
+    var c = App.catalog, vf = App.store.get('voiceFilter');
+    var st = App.store;
+    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024; }).slice(0, 30);
+    App._lastList = vids;
+    var artists = c.visibleArtists(vf, App.store.get('hiddenArtists')).slice(0, 20);
+    var genres = ['Chasunah', 'Nigunim', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids'];
+    var h = '<div class="tabs"><button class="tab" data-action="home-tab" data-tab="music">Music</button>' +
+      '<button class="tab on" data-action="home-tab" data-tab="video">Videos</button></div>';
+    // v1.18: Genres is the FIRST thing on Home, before Featured.
+    h += '<div class="sec">' + secHead('Genres', 'list/genres') +
+      '<div class="chips">' + genres.map(function (g) { return '<button class="chip" data-nav="list/genre/' + encodeURIComponent(g) + '"><span class="ic">♪</span>' + esc(g) + '</button>'; }).join('') + '</div></div>';
+    // v1.18: Featured videos lead with one BIG card, then the rest.
+    if (vids.length) {
+      var feat = vids[0];
+      h += '<div class="sec">' + secHead('Featured Videos', 'list/featured') +
+        '<div class="featcard" data-play="' + esc(feat.videoId) + '" style="cursor:pointer">' +
+        '<span class="thumb"><img loading="lazy" src="' + esc(thumb(feat)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
+        '<span class="t" style="display:block">' + esc(feat.title) + '</span>' +
+        '<span class="s" style="display:block">' + esc(feat.artist) + ' • ' + fmtDur(feat.duration) + '</span></div>' +
+        '<div class="grid2" style="margin-top:12px">' + vids.slice(1, 6).map(vCard).join('') + '</div></div>';
+    }
+    h += '<div class="sec">' + secHead('Trending Videos', 'list/videos') + rowX(vids.slice(6, 18).map(vCard).join('')) + '</div>';
+    h += '<div class="sec">' + secHead('New Videos', 'list/latest') + rowX(vids.slice(18, 30).map(vCard).join('')) + '</div>';
+    h += '<div class="sec">' + secHead('Top Video Artists', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
+    return h;
+  }
+
+  Screens.home = function () {
+    if (App.store.get('blockVideos')) App.homeTab = 'music';
+    return App.homeTab === 'video' ? homeVideoHTML() : homeMusicHTML();
+  };
+
+  /* ---------- lists / singer / album / search ---------- */
+  Screens.list = function (arg) {
+    var kind = arg[0] || '', c = App.catalog, vf = App.store.get('voiceFilter');
+    var title = kind, html = '';
+    function setList(list) { App._lastList = list; }
+    if (kind === 'mixes') {
+      title = 'Smart Mixes For You';
+      var mixes = App.store.smartMixes(c); App._mixes = mixes;
+      html = mixes.map(function (m) {
+        return '<button class="setrow" data-nav="list/mix/' + esc(m.id) + '"><span class="ic">' + esc(m.emoji) + '</span><span class="mid"><span class="t">' + esc(m.title) + '</span><span class="s">' + esc(m.sub) + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('');
+    } else if (kind === 'mix') {
+      // One mix's song list: tapping a mix card/row opens this; the play
+      // button on the card (or the Play mix button here) plays it.
+      var mixId = arg[1] || '';
+      var allMixes = App.store.smartMixes(c); App._mixes = allMixes;
+      var mix = allMixes.filter(function (m) { return m.id === mixId; })[0];
+      var msongs = [];
+      if (mix) {
+        title = mix.title;
+        msongs = mix.songs.map(function (id) { return c.songById(id); }).filter(Boolean);
+      } else {
+        var cur2 = (App.store.get('curated') || []).filter(function (p) { return p.id === mixId; })[0];
+        if (cur2) {
+          title = cur2.name;
+          msongs = (cur2.songs || []).map(function (id) { return c.songById(id); }).filter(Boolean);
+        }
+      }
+      setList(msongs);
+      if (!msongs.length) {
+        html = '<div class="empty">No songs in this mix yet.</div>';
+      } else {
+        html = '<button class="btn block" data-action="play-mix" data-mix="' + esc(mixId) + '" style="margin:0 0 12px">▶ Play mix</button>' +
+          '<div class="vlist">' + msongs.map(function (s) { return songRow(s, msongs, { showFav: true }); }).join('') + '</div>';
+      }
+    } else if (kind === 'quickpicks' || kind === 'latest') {
+      title = kind === 'quickpicks' ? 'Quick Picks' : 'Latest Releases';
+      var list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
+      html = list.length ? '<div class="vlist">' + list.map(function (s) { return songRow(s, list, { showFav: true }); }).join('') + '</div>' : '<div class="empty">No songs here yet.</div>';
+    } else if (kind === 'singers') {
+      title = 'Singers';
+      // v1.18: search box + grid/list toggle. Results live in their own
+      // div so typing / switching layout doesn't re-render the whole page.
+      var lay = App.singersLayout || 'grid';
+      html = '<div class="searchbar">🔍<input id="singers-input" type="search" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
+        '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
+        '<div class="layout-toggle">' +
+        '<button class="lt-btn' + (lay === 'grid' ? ' on' : '') + '" data-action="singers-layout" data-layout="grid" aria-label="Grid view"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>' +
+        '<button class="lt-btn' + (lay === 'list' ? ' on' : '') + '" data-action="singers-layout" data-layout="list" aria-label="List view"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
+        '</div>' +
+        '<div id="singers-results">' + singersResultsHTML() + '</div>';
+    } else if (kind === 'albums') {
+      title = 'Albums';
+      html = '<div class="grid2">' + c.visibleAlbums().slice(0, 120).map(function (al) {
+        return '<div class="vcard" style="width:100%"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
+          '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
+          '<span class="s" style="display:block">' + esc(al.artist) + ' • ' + al.count + ' songs • ' + (al.year || '') + '</span></button></div>';
+      }).join('') + '</div>';
+    } else if (kind === 'videos' || kind === 'featured') {
+      title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
+      var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024; }).slice(0, 60); setList(vids);
+      html = '<div class="grid2">' + vids.map(vCard).join('') + '</div>';
+    } else if (kind === 'genre') {
+      var g = arg[1] || ''; title = ''; // v1.18: big header carries the name
+      var gs = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return ((c.byId[s.artistId] || {}).g || '') === g; });
+      setList(gs);
+      if (!gs.length) {
+        html = '<div class="empty">No songs in this genre yet.</div>';
+      } else {
+        // v1.18: genre pages like the reference — big header (collage +
+        // large name + pink Play button), then Albums, Singles, Songs.
+        var gThumbs = gs.slice(0, 4).map(function (s) { return thumb(s); });
+        var gAlbums = c.visibleAlbums().filter(function (al) { return ((c.byId[al.artistId] || {}).g || '') === g; });
+        var gSingles = gs.filter(function (s) { return s.isSingle; });
+        var gh = '<div class="genre-head"><span class="collage">' + gThumbs.map(function (t) { return '<img loading="lazy" src="' + esc(t) + '" alt="">'; }).join('') + '</span>' +
+          '<div class="ginfo"><h2>' + esc(g) + '</h2><div class="gsub">' + gs.length.toLocaleString() + ' songs' + (gAlbums.length ? ' • ' + gAlbums.length + ' albums' : '') + '</div></div>' +
+          '<button class="gplay" data-play="' + esc(gs[0].videoId) + '">▶ Play</button></div>';
+        if (gAlbums.length) {
+          gh += '<div class="sec">' + secHead('Albums', 'list/genre-albums/' + encodeURIComponent(g)) +
+            rowX(gAlbums.slice(0, 12).map(function (al) {
+              return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
+                '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
+                '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
+                '<span class="s" style="display:block">' + esc(al.artist) + ' • ' + al.count + ' songs</span></button></div>';
+            }).join('')) + '</div>';
+        }
+        if (gSingles.length) {
+          gh += '<div class="sec">' + secHead('Singles') +
+            rowX(gSingles.slice(0, 12).map(function (s) {
+              return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(s.videoId) + '">' +
+                '<span class="thumb"><img loading="lazy" src="' + esc(thumb(s)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
+                '<span class="t" style="display:block">' + esc(s.title) + '</span>' +
+                '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + fmtDur(s.duration) + '</span></button></div>';
+            }).join('')) + '</div>';
+        }
+        gh += '<div class="sec"><h2 style="font-size:21px;margin-bottom:12px">Songs</h2><div class="vlist">' +
+          gs.map(function (s) { return songRow(s, gs, { showFav: true }); }).join('') + '</div></div>';
+        html = gh;
+      }
+    } else if (kind === 'genres') {
+      title = 'Genres';
+      var counts = {};
+      c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).forEach(function (s) { var g = (c.byId[s.artistId] || {}).g || 'Other'; counts[g] = (counts[g] || 0) + 1; });
+      // v1.18: tiles, not plain rows — the approved mockup (muted
+      // professional gradients, genre name + song count).
+      var genreColors = {
+        'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
+        'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
+        'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
+        'Nigunim': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e']
+      };
+      html = '<div class="genre-tiles">' + Object.keys(counts).sort().map(function (g) {
+        var col = genreColors[g] || ['#4a3a34', '#2e2420'];
+        return '<button class="gtile" data-nav="list/genre/' + encodeURIComponent(g) + '" style="background:linear-gradient(135deg,' + col[0] + ',' + col[1] + ')"><span class="n">' + esc(g) + '</span><span class="c">' + counts[g].toLocaleString() + ' songs</span></button>';
+      }).join('') + '</div>';
+    } else if (kind === 'genre-albums') {
+      // v1.18: the full Albums grid for one genre (from the genre page's
+      // Albums arrow). Albums whose artist's genre chip matches.
+      var ga = arg[1] || ''; title = ga + ' — Albums';
+      var gAlbums = c.visibleAlbums().filter(function (al) { return ((c.byId[al.artistId] || {}).g || '') === ga; });
+      html = gAlbums.length ? '<div class="grid2">' + gAlbums.map(function (al) {
+        return '<div class="vcard" style="width:100%"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
+          '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
+          '<span class="s" style="display:block">' + esc(al.artist) + ' • ' + al.count + ' songs • ' + (al.year || '') + '</span></button></div>';
+      }).join('') + '</div>' : '<div class="empty">No albums in this genre yet.</div>';
+    } else if (kind === 'curated') {
+      title = 'Curated Playlists';
+      html = (App.store.get('curated') || []).map(function (p) {
+        return '<button class="setrow" data-nav="list/mix/' + esc(p.id) + '"><span class="ic">🎵</span><span class="mid"><span class="t">' + esc(p.name) + '</span><span class="s">' + (p.songs || []).length + ' songs • by the Admin</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('') || '<div class="empty">No curated playlists yet.</div>';
+    }
+    // v1.18: the genre page has its own big header — skip the plain title.
+    return (title ? '<h2 style="font-size:22px;margin:6px 0 14px">' + esc(title) + '</h2>' : '') + html;
+  };
+
+  Screens.singer = function (arg) {
+    var a = App.catalog.byId[arg[0]];
+    if (!a) return '<div class="empty">Singer not found.</div>';
+    var albums = App.catalog.artistAlbums(a.id);
+    var singles = App.catalog.artistSingles(a.id);
+    var all = App.catalog.artistSongs(a.id);
+    App._lastList = all;
+    var h = '<div style="text-align:center;padding:10px 0 4px"><img src="' + esc(a.thumb || '') + '" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto">' +
+      '<h2 style="margin-top:12px;font-size:24px">' + esc(a.n) + '</h2>' +
+      '<div style="color:var(--muted);margin-top:4px">' + esc(a.h || '') + ' • ' + esc(a.g || '') + ' • ' + all.length + ' songs</div></div>';
+    if (albums.length) {
+      h += '<div class="sec">' + secHead('Albums — newest first') + '<div class="grid2">' + albums.map(function (al) {
+        return '<div class="vcard" style="width:100%"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
+          '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
+          '<span class="s" style="display:block">' + (al.year || '') + ' • ' + al.count + ' songs</span></button></div>';
+      }).join('') + '</div></div>';
+    }
+    if (singles.length) {
+      h += '<div class="sec">' + secHead('Singles') + '<div class="vlist">' + singles.map(function (s) { return songRow(s, all, { showFav: true }); }).join('') + '</div></div>';
+    }
+    if (!albums.length && !singles.length) h += '<div class="empty">No songs for this singer yet.</div>';
+    return h;
+  };
+
+  Screens.album = function (arg) {
+    var artistId = arg[0], name = arg[1] || '';
+    var a = App.catalog.byId[artistId];
+    var al = App.catalog.albums.filter(function (x) { return x.artistId === artistId && x.name === name; })[0];
+    if (!al) return '<div class="empty">Album not found.</div>';
+    // v1.16: guard — an album with no songs used to throw on al.songs[0].
+    if (!al.songs.length) return '<div class="empty">No songs in this album yet.</div>';
+    App._lastList = al.songs;
+    var h = '<div style="display:flex;gap:16px;align-items:center;padding:8px 0 4px"><img src="' + esc(al.cover) + '" style="width:110px;height:110px;border-radius:14px;object-fit:cover">' +
+      '<div style="min-width:0"><h2 style="font-size:22px;line-height:1.25">' + esc(al.name) + '</h2>' +
+      '<div style="color:var(--muted);margin-top:6px">' + esc(al.artist) + '</div>' +
+      '<div style="color:var(--muted);margin-top:2px">' + (al.year || '') + ' • ' + al.count + ' songs</div></div></div>' +
+      '<button class="btn block" data-play="' + esc(al.songs[0].videoId) + '" style="margin:16px 0 8px">▶ Play album</button>' +
+      '<div class="vlist">' + al.songs.map(function (s, i) { return songRow(s, al.songs, { index: i + 1, showFav: true }); }).join('') + '</div>';
+    return h;
+  };
+
+  // v1.18: the Singers page results. Grid = 3 columns of circular artist
+  // images + names; list = alphabetical with letter headers, small image
+  // + name + ⋮ menu. Filters by the search box as you type.
+  function singersResultsHTML() {
+    var q = (App.singersQ || '').trim().toLowerCase();
+    var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'));
+    if (q) artists = artists.filter(function (a) { return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q) !== -1; });
+    if (!artists.length) return '<div class="empty">No singers found' + (q ? ' for “' + esc(App.singersQ) + '”' : '') + '.</div>';
+    if ((App.singersLayout || 'grid') === 'grid') {
+      return '<div class="singers-grid">' + artists.map(function (a) {
+        return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+      }).join('') + '</div>';
+    }
+    var h = '', cur = '';
+    artists.forEach(function (a) {
+      var L = (a.n || '?').trim().charAt(0).toUpperCase();
+      if (!/[A-Z]/.test(L)) L = '#';
+      if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
+      h += '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
+    });
+    return h;
+  }
+
+  // v1.18: the ⋮ menu on an artist row (list layout). Play plays the
+  // artist's songs; View artist opens the artist's page.
+  function openArtistMenu(artistId) {
+    var a = App.catalog.byId[artistId];
+    if (!a) return;
+    showSheet('<h3 style="margin-bottom:6px">' + esc(a.n) + '</h3>' +
+      '<div style="color:var(--muted);margin-bottom:12px">' + (a.songs || []).length + ' songs</div>' +
+      '<button class="setrow" data-action="play-artist" data-artist="' + esc(artistId) + '"><span class="mid"><span class="t">▶ Play</span></span></button>' +
+      '<button class="setrow" data-singer="' + esc(artistId) + '"><span class="mid"><span class="t">View artist</span></span></button>');
+  }
+
+  function searchResultsHTML(q) {
+    if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
+    var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+    App._lastList = res;
+    if (!res.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.</div>';
+    var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
+      return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
+    }).slice(0, 5);
+    var h = '';
+    if (artists.length) {
+      h += '<div class="group"><h3>Singers</h3>' + artists.map(function (a) {
+        return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('') + '</div>';
+    }
+    h += '<div class="group"><h3>Songs (' + res.length + ')</h3><div class="vlist">' +
+      res.map(function (s) { return songRow(s, res, { showFav: true }); }).join('') + '</div></div>';
+    return h;
+  }
+
+  Screens.search = function () {
+    return '<div class="searchbar">🔍<input id="search-input" type="search" placeholder="Song, singer, or album…" autocomplete="off">' +
+      '<button class="clr" data-action="clear-search">✕</button></div>' +
+      '<div id="search-results">' + searchResultsHTML(App.searchQ) + '</div>';
+  };
+
+  /* ---------- library / playlists / favorites / downloads / queue ---------- */
+  Screens.library = function () {
+    var st = App.store, c = App.catalog;
+    var favCount = Object.keys(st.get('favorites')).length;
+    var dlCount = Object.keys(st.get('downloads')).length;
+    var plCount = st.get('playlists').length;
+    var hist = st.get('history').slice(0, 8).map(function (h) { return c.songById(h.videoId); }).filter(Boolean);
+    App._lastList = hist;
+    return '<div class="statgrid">' +
+      '<button class="stat" data-nav="favorites"><span class="n">' + heartSvg(true, 20) + ' ' + favCount + '</span><span class="l" style="display:block">Favorites</span></button>' +
+      '<button class="stat" data-nav="playlists"><span class="n">▤ ' + plCount + '</span><span class="l" style="display:block">Playlists</span></button>' +
+      '<button class="stat" data-nav="downloads"><span class="n">⬇ ' + dlCount + '</span><span class="l" style="display:block">Downloads</span></button>' +
+      '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button></div>' +
+      '<div class="group"><h3>Library</h3>' +
+      '<button class="setrow" data-nav="favorites"><span class="ic">' + heartSvg(true, 20) + '</span><span class="mid"><span class="t">Favorites</span><span class="s">' + favCount + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-nav="playlists"><span class="ic">▤</span><span class="mid"><span class="t">Playlists</span><span class="s">' + plCount + ' playlists — unlimited</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-nav="downloads"><span class="ic">⬇</span><span class="mid"><span class="t">Downloads</span><span class="s">' + (st.get('offlineOnly') ? 'Offline-only mode is ON' : dlCount + ' downloaded') + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-nav="list/singers"><span class="ic">♪</span><span class="mid"><span class="t">All Singers</span><span class="s">' + c.visibleArtists(st.get('voiceFilter'), st.get('hiddenArtists')).length + ' singers • ' + c.visibleSongs(st.get('voiceFilter'), st.get('hiddenSongs'), st.get('hiddenArtists')).length.toLocaleString() + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-nav="list/albums"><span class="ic">▦</span><span class="mid"><span class="t">All Albums</span><span class="s">' + c.visibleAlbums().length.toLocaleString() + ' albums</span></span><span class="chev">' + chevSvg() + '</span></button></div>' +
+      (hist.length ? '<div class="group"><h3>Recently Played</h3><div class="vlist">' + hist.map(function (s) { return songRow(s, hist, { showFav: true }); }).join('') + '</div></div>' : '');
+  };
+
+  Screens.playlists = function () {
+    var pls = App.store.get('playlists');
+    var h = '<div style="display:flex;gap:10px;margin-bottom:14px"><input id="new-pl-name" class="txt" style="flex:1" placeholder="New playlist name…"><button class="btn" data-action="create-playlist">Create</button></div>' +
+      '<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn ghost" style="flex:1" data-action="export-playlists">⬆ Export</button>' +
+      '<label class="btn ghost" style="flex:1;cursor:pointer">⬇ Import<input type="file" accept=".json,application/json" style="display:none" id="import-file"></label></div>';
+    if (!pls.length) h += '<div class="empty"><div class="big">▤</div>No playlists yet.<br>Create one above — as many as you want.</div>';
+    h += pls.map(function (p) {
+      var first = p.songs[0] ? App.catalog.songById(p.songs[0]) : null;
+      return '<button class="setrow" data-nav="playlist/' + esc(p.id) + '"><img src="' + esc(first ? thumb(first) : '') + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(p.name) + '</span><span class="s">' + p.songs.length + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    }).join('');
+    return h;
+  };
+
+  Screens.playlist = function (arg) {
+    var p = App.store.playlist(arg[0]);
+    if (!p) return '<div class="empty">Playlist not found.</div>';
+    var songs = p.songs.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+    App._lastList = songs;
+    return '<h2 style="font-size:22px;margin:6px 0 4px">' + esc(p.name) + '</h2>' +
+      '<div style="color:var(--muted);margin-bottom:12px">' + songs.length + ' songs</div>' +
+      (songs.length ? '<button class="btn block" style="margin-bottom:10px" data-play="' + esc(songs[0].videoId) + '">▶ Play playlist</button>' : '') +
+      '<div class="vlist">' + songs.map(function (s, i) {
+        return songRow(s, songs, { index: i + 1 }) +
+          '<button class="setrow" style="margin:-4px 0 6px" data-action="remove-from-playlist" data-pl="' + esc(p.id) + '" data-song="' + esc(s.videoId) + '"><span class="mid"><span class="t" style="color:var(--muted);font-weight:500">Remove from this playlist</span></span></button>';
+      }).join('') + '</div>' +
+      '<button class="btn danger block" data-action="delete-playlist" data-pl="' + esc(p.id) + '">Delete playlist</button>';
+  };
+
+  Screens.favorites = function () {
+    var ids = Object.keys(App.store.get('favorites'));
+    var songs = ids.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+    App._lastList = songs;
+    if (!songs.length) return '<div class="empty"><div class="big">' + heartSvg(false, 44) + '</div>No favorites yet.<br>Tap the heart on any song.</div>';
+    return '<button class="btn block" style="margin-bottom:10px" data-play="' + esc(songs[0].videoId) + '">▶ Play favorites</button>' +
+      '<div class="vlist">' + songs.map(function (s) { return songRow(s, songs, { showFav: true }); }).join('') + '</div>';
+  };
+
+  Screens.downloads = function () {
+    var st = App.store;
+    var ids = Object.keys(st.get('downloads'));
+    var songs = ids.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+    // v1.16: the real size from the native bridge — the old code showed a
+    // made-up "~5 MB per song" estimate. Falls back to the estimate only
+    // when the bridge reports nothing.
+    var bytes = App.player.native ? (App.player._call('getDownloadSize') || 0) : 0;
+    var sizeTxt = bytes > 0 ? (bytes / 1048576).toFixed(1) + ' MB' : (ids.length ? 'about ' + (ids.length * 5) + ' MB' : '0 MB');
+    return '<div class="group"><h3>Storage</h3>' +
+      '<button class="setrow" data-action="clear-cache"><span class="ic">🗑</span><span class="mid"><span class="t">Clear cache</span><span class="s">Downloads use ' + sizeTxt + '</span></span><span class="chev">' + chevSvg() + '</span></button></div>' +
+      '<div class="group"><h3>Offline</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Offline-only mode</span><span class="s">Show just downloaded songs when there is no signal</span></span>' + toggleHTML('offlineOnly', st.get('offlineOnly')) + '</div>' +
+      '<div class="setrow"><span class="mid"><span class="t">Wi-Fi-only downloads</span></span>' + toggleHTML('wifiOnlyDownloads', st.get('wifiOnlyDownloads')) + '</div></div>' +
+      (App.player.native ? '' : '<div class="lyr-note">In the web app, downloads are not available (iPhone/Safari limit). Downloading works in the Android app.</div>') +
+      (songs.length ? '<div class="vlist">' + songs.map(function (s) { return songRow(s, songs, {}); }).join('') + '</div>' : '<div class="empty"><div class="big">⬇</div>No downloads yet.</div>');
+  };
+
+  Screens.queue = function () {
+    var q = App.player.queue, idx = App.player.index;
+    if (!q.length) return '<div class="empty">Nothing queued.<br>Play a song, album or mix.</div>';
+    return '<div class="vlist">' + q.map(function (s, i) {
+      return '<div style="' + (i === idx ? 'background:var(--card);border-radius:12px' : '') + '">' + songRow(s, q, { index: i + 1 }) + '</div>';
+    }).join('') + '</div>';
+  };
+
+  Screens.activity = function () {
+    var st = App.store, c = App.catalog;
+    var hist = st.get('history').slice(0, 40);
+    var h = '<div class="lyr-note"><b>What the Activity tab does:</b> it shows what you played and what the Admin did — sign-ins, new accounts, lock changes, songs added or hidden, lyrics edits, and banner updates. The Admin sees everyone’s activity; you see your own.</div>';
+    h += '<div class="group"><h3>Your listening</h3>';
+    if (!hist.length) h += '<div class="empty">Nothing played yet.</div>';
+    h += hist.map(function (hh) {
+      var s = c.songById(hh.videoId); if (!s) return '';
+      return '<div class="logrow"><b>' + esc(s.title) + '</b> — ' + esc(s.artist) + '<div class="lt">' + new Date(hh.at).toLocaleString() + (hh.finished ? ' • finished' : '') + '</div></div>';
+    }).join('') + '</div>';
+    if (st.get('user') && st.get('user').isAdmin) {
+      h += '<div class="group"><h3>Admin activity</h3><div class="empty">Open the Admin Panel → Activity log for the full log with filters and search by username.</div></div>';
+    }
+    return h;
+  };
+
+  function toggleHTML(key, on) {
+    return '<label class="tgl"><input type="checkbox" data-setting="' + esc(key) + '"' + (on ? ' checked' : '') + '><span class="tr"></span><span class="kn"></span></label>';
+  }
+  App.toggleHTML = toggleHTML;
+
+  /* ---------- now playing / lyrics ---------- */
+  Screens.nowplaying = function () {
+    var p = App.player, song = p.current;
+    if (!song) return '<div class="empty"><div class="big">♪</div>Nothing playing.<br>Pick a song from Home, Search, or your Library.</div>';
+    return '<div id="np-root">' + nowPlayingHTML() + '</div>';
+  };
+
+  function nowPlayingHTML() {
+    var p = App.player, song = p.current;
+    var isVideo = p.mode === 'video';
+    var fav = App.store.isFav(song.videoId);
+    var st = App.store;
+    var html = '<div class="np-box" id="np-box">' +
+      (isVideo
+        ? '<div class="ytwrap" id="np-ytwrap"></div>'
+        : '<img class="art" src="' + esc(thumb(song)) + '" alt="">') +
+      '<div class="avtoggle"><button class="' + (!isVideo ? 'on' : '') + '" data-action="toggle-mode">♪ Audio</button>' +
+      '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button></div>' +
+      '<button class="qbadge" data-action="show-quality">⚙ ' + esc((p.store.get('videoQuality') || 'auto')) + '</button>' +
+      '<button class="fsbtn" data-action="fullscreen" aria-label="Full screen">⛶</button></div>' +
+      '<div class="np-title"><div class="tt"><h2>' + esc(song.title) + '</h2><div class="ar">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
+      '<button class="roundbtn" data-action="share" data-song="' + esc(song.videoId) + '">↗</button>' +
+      '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : '#3a2028') + '">' + heartSvg(fav, 22) + '</button>' +
+      '<button class="roundbtn" data-action="save-file" data-song="' + esc(song.videoId) + '" title="Save file">⬇</button></div>' +
+      '<div class="prog"><input type="range" id="np-seek" min="0" max="' + Math.max(1, Math.round(p.duration || song.duration || 0)) + '" value="' + Math.round(p.position || 0) + '" step="1">' +
+      '<div class="times"><span id="np-pos">' + fmtDur(p.position) + '</span><span id="np-dur">' + fmtDur(p.duration || song.duration) + '</span></div></div>' +
+      '<div class="controls"><button class="prevnext" data-action="prev">⏮</button>' +
+      '<button class="playbig" data-action="toggle-play">' + (p.playing ? '❚❚ Pause' : '▶ Play') + '</button>' +
+      '<button class="prevnext" data-action="next">⏭</button></div>' +
+      '<div class="np-tools">' +
+      '<button data-action="open-queue" title="Up next">☰</button>' +
+      '<button data-action="sleep-menu" title="Sleep timer" class="' + (st.get('sleepTimer') ? 'on' : '') + '">☾</button>' +
+      '<button data-action="open-lyrics" title="Lyrics">≡</button>' +
+      '<button data-action="toggle-shuffle" title="Shuffle" class="' + (p.shuffle ? 'on' : '') + '">🔀</button>' +
+      '<button data-action="toggle-repeat" title="Repeat" class="' + (p.repeat !== 'off' ? 'on' : '') + '">↻' + (p.repeat === 'one' ? '¹' : '') + '</button>' +
+      '<button data-action="np-more" title="More">⋮</button></div>' +
+      '<div id="np-extra"></div>';
+    return html;
+  }
+
+  App.renderNowPlaying = function (full) {
+    if (App.route !== 'nowplaying') return;
+    var root = $('#np-root');
+    if (!root || full) { if (App.route === 'nowplaying') { var m = $('#screen'); if (m && App.player.current) m.innerHTML = Screens.nowplaying(); } }
+    // Move the web YouTube player into the video box when in video mode.
+    if (!App.player.native && App.player._web && App.player._web.player) {
+      var wrap = $('#np-ytwrap'), holder = $('#yt-holder'), el = document.getElementById('yt-player');
+      if (el) {
+        if (App.player.mode === 'video' && wrap) wrap.appendChild(el);
+        else if (holder && el.parentNode !== holder) holder.appendChild(el);
+        el.style.width = '100%'; el.style.height = '100%';
+      }
+    }
+    updateProgressUI();
+  };
+
+  function updateProgressUI() {
+    var p = App.player;
+    var seek = $('#np-seek');
+    if (seek) {
+      var dur = Math.max(1, Math.round(p.duration || 0));
+      seek.max = dur;
+      if (document.activeElement !== seek) seek.value = Math.round(p.position || 0);
+      seek.style.setProperty('--fill', ((p.position / dur) * 100) + '%');
+    }
+    var pos = $('#np-pos'); if (pos) pos.textContent = fmtDur(p.position);
+    var durEl = $('#np-dur'); if (durEl) durEl.textContent = fmtDur(p.duration);
+    // Mini-player ring + lyrics highlight follow playback.
+    App.updateMiniPlayer();
+    if (App.route === 'lyrics') App.highlightLyrics(p.position || 0);
+  }
+
+  Screens.lyrics = function () {
+    var song = App.player.current;
+    if (!song) return '<div class="empty">Play a song first, then open its lyrics here.</div>';
+    return '<div style="display:flex;gap:12px;align-items:center;margin:4px 0 12px"><img src="' + esc(thumb(song)) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><div style="min-width:0"><b>' + esc(song.title) + '</b><div style="color:var(--muted);font-size:13px">' + esc(song.artist) + '</div></div></div>' +
+      '<div id="lyrics-body"><div class="empty">Loading lyrics…</div></div>';
+  };
+
+  App.renderLyrics = function () {
+    var song = App.player.current;
+    if (!song) return;
+    var body = $('#lyrics-body');
+    if (!body) return;
+    var cached = App.lyricsCache[song.videoId];
+    function show(lyr) {
+      App._lyrics = lyr;
+      if (lyr.kind === 'synced') {
+        body.innerHTML = '<div class="lyr-note">♪ Word-by-word lyrics — the word being sung lights up in pink.</div>' +
+          lyr.lines.map(function (l, i) {
+            return '<div class="lyr-line" data-line="' + i + '">' + esc(l.text) + '</div>';
+          }).join('') +
+          (lyr.words.length ? '' : '<div class="lyr-note" style="margin-top:10px">Synced lines from lrclib.net — word-by-word timing was not available for this song, so lines light up instead.</div>');
+        // Word spans when word timing exists.
+        if (lyr.words.length) {
+          // Rebuild lines from words grouped by line time.
+          var html = '<div class="lyr-note">♪ Word-by-word lyrics — the word being sung lights up in pink.</div>';
+          lyr.lines.forEach(function (l, i) {
+            var ws = lyr.words.filter(function (w) { return w.t >= l.t && (i + 1 >= lyr.lines.length || w.t < lyr.lines[i + 1].t); });
+            html += '<div class="lyr-line" data-line="' + i + '">' + ws.map(function (w, j) {
+              return '<span class="w" data-wt="' + w.t + '">' + esc(w.text) + '</span>';
+            }).join(' ') + '</div>';
+          });
+          body.innerHTML = html;
+        }
+      } else if (lyr.kind === 'plain') {
+        body.innerHTML = '<div class="lyr-note">Lyrics from the song collection. No synced timing is available for this song, so the words do not light up as they are sung.</div>' +
+          '<div style="white-space:pre-line;font-size:16.5px;line-height:1.7">' + esc(lyr.text) + '</div>';
+      } else {
+        body.innerHTML = '<div class="empty"><div class="big">♪</div>No lyrics for this song yet.<br>The Admin can add them from the Admin Panel.</div>' +
+          // v1.16: the admin gets a shortcut straight to the lyrics form
+          // with this song's video ID filled in.
+          (App.store.get('user') && App.store.get('user').isAdmin ? '<button class="btn block" data-action="add-lyrics-here" style="margin-top:12px">Add lyrics for this song</button>' : '');
+      }
+    }
+    if (cached) { show(cached); return; }
+    window.JMLyrics.resolveLyrics(App.catalog, song).then(function (lyr) {
+      App.lyricsCache[song.videoId] = lyr; show(lyr);
+    });
+  };
+
+  App.highlightLyrics = function (pos) {
+    var lyr = App._lyrics;
+    if (!lyr || lyr.kind !== 'synced') return;
+    var act = window.JMLyrics.activeAt(lyr, pos);
+    document.querySelectorAll('#lyrics-body .lyr-line').forEach(function (el, i) {
+      el.classList.toggle('active', i === act.line);
+    });
+    if (lyr.words.length) {
+      document.querySelectorAll('#lyrics-body .w').forEach(function (el) {
+        el.classList.toggle('on', parseFloat(el.dataset.wt) <= pos && parseFloat(el.dataset.wt) > pos - 3);
+      });
+    }
+    var active = document.querySelector('#lyrics-body .lyr-line.active');
+    if (active) active.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+
+  /* ---------- settings / EQ / stream sources ---------- */
+  function settingRow(key, title, sub) {
+    return '<div class="setrow"><span class="mid"><span class="t">' + esc(title) + '</span>' + (sub ? '<span class="s">' + esc(sub) + '</span>' : '') + '</span>' + toggleHTML(key, App.store.get(key)) + '</div>';
+  }
+
+  Screens.settings = function () {
+    var st = App.store, u = st.get('user');
+    var h = '';
+    h += '<div class="group"><h3>Account</h3>';
+    if (u) {
+      h += '<div class="setrow"><span class="ic">👤</span><span class="mid"><span class="t">' + esc(u.username) + '</span><span class="s">Signed in' + (u.isAdmin ? ' • Admin' : '') + '</span></span><button class="btn ghost" data-action="signout">Sign out</button></div>';
+    } else {
+      h += '<button class="setrow" data-nav="signin"><span class="ic">👤</span><span class="mid"><span class="t">Sign in</span><span class="s">Sync playlists, favorites and settings across devices</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    }
+    h += '<button class="setrow" data-nav="admin"><span class="ic">🛠</span><span class="mid"><span class="t">Admin Panel</span><span class="s">Control center — users, songs, lyrics, banner, activity</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
+    h += '<div class="group"><h3>Audio</h3>' +
+      '<button class="setrow" data-nav="eq"><span class="ic">🎚</span><span class="mid"><span class="t">Audio &amp; Equalizer</span><span class="s">Presets, custom sliders, volume leveling, crossfade</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-nav="sources"><span class="ic">▶</span><span class="mid"><span class="t">Stream sources</span><span class="s">WEB_REMIX, TVHTML5, visionOS, WEB_CREATOR, SABR</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      settingRow('volumeLeveling', 'Volume leveling', 'Every song plays at the same loudness') +
+      settingRow('gapless', 'Gapless playback', 'No space between songs') +
+      settingRow('monoAudio', 'Mono audio', 'Merge left and right — for one earbud') +
+      settingRow('keepAwake', 'Keep screen awake', 'While viewing lyrics or driving') +
+      settingRow('autoPauseDisconnect', 'Auto-pause on disconnect', 'Pause when Bluetooth / headphones disconnect') + '</div>';
+    h += '<div class="group"><h3>Playback</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Playback speed</span></span><select class="sel" data-setting-select="playbackSpeed">' +
+      [0.75, 1, 1.25, 1.5].map(function (v) { return '<option value="' + v + '"' + (st.get('playbackSpeed') === v ? ' selected' : '') + '>' + v + '×</option>'; }).join('') + '</select></div>' +
+      '<div class="setrow"><span class="mid"><span class="t">Crossfade</span></span><select class="sel" data-setting-select="crossfade">' +
+      [0, 2, 4, 6, 8].map(function (v) { return '<option value="' + v + '"' + (st.get('crossfade') === v ? ' selected' : '') + '>' + (v === 0 ? 'Off' : v + 's') + '</option>'; }).join('') + '</select></div>' +
+      settingRow('autoQueue', 'Auto-queue similar songs', '') + '</div>';
+    h += '<div class="group"><h3>Data</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Audio quality — Wi-Fi</span></span><select class="sel" data-setting-select="audioQualityWifi">' +
+      ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityWifi') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+      '<div class="setrow"><span class="mid"><span class="t">Audio quality — Mobile data</span></span><select class="sel" data-setting-select="audioQualityMobile">' +
+      ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityMobile') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+      settingRow('dataSaver', 'Data saver mode', '') +
+      settingRow('offlineOnly', 'Offline-only mode', 'Show just downloaded songs when there is no signal') +
+      settingRow('wifiOnlyDownloads', 'Wi-Fi-only downloads', '') + '</div>';
+    var al = st.get('adminLocks') || {};
+    h += '<div class="group"><h3>Filters</h3>' +
+      settingRow('blockVideos', 'Block videos', 'Hide the Videos tab and play audio only' + (st.get('pinLockVideos') ? ' — PIN locked' : '') + (al.videos ? ' — locked by the admin' : '')) +
+      '<div class="setrow"><span class="mid"><span class="t">Women’s voices</span><span class="s">' + (st.get('voiceFilter') === 'hide-women' ? 'Hidden — women’s artists and songs are not shown' : 'Shown') + (al.womenVoices ? ' — locked by the admin' : '') + '</span></span>' + toggleHTML('voiceFilterToggle', st.get('voiceFilter') !== 'hide-women') + '</div>' +
+      settingRow('acapellaOnly', 'Acapella Only', 'Sefira / Three Weeks — vocal-only songs') + '</div>';
+    h += '<div class="group"><h3>Headphones</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Double-tap headset button</span></span><select class="sel" data-setting-select="headsetDoubleTap">' +
+      ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetDoubleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+      '<div class="setrow"><span class="mid"><span class="t">Triple-tap headset button</span></span><select class="sel" data-setting-select="headsetTripleTap">' +
+      ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetTripleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div></div>';
+    h += '<div class="group"><h3>About</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Jewish Music ' + esc(window.JM_CONFIG.VERSION) + '</span><span class="s">' + App.catalog.songs.length.toLocaleString() + ' songs • ' + App.catalog.artists.length + ' singers • ' + App.catalog.albums.length.toLocaleString() + ' albums</span></span></div>' +
+      '<button class="setrow" data-action="check-new-songs"><span class="mid"><span class="t">Check for new songs</span><span class="s">Pull the newest releases from YouTube</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+      '<button class="setrow" data-action="clear-cache"><span class="mid"><span class="t">Clear cache</span><span class="s">Free up space used by streamed songs</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
+    h += '<div class="group"><h3>PIN lock</h3><div class="setrow"><span class="mid"><span class="t">PIN for filters</span><span class="s">' + (st.get('pin') ? 'PIN is set — changing Block videos / Women’s voices asks for it' : 'No PIN set') + '</span></span><button class="btn ghost" data-action="pin-setup">' + (st.get('pin') ? 'Change' : 'Set PIN') + '</button></div></div>';
+    return h;
+  };
+
+  Screens.eq = function () {
+    var st = App.store;
+    var presets = ['Flat', 'Bass Boost', 'Vocal', 'Warm', 'Concert'];
+    var bands = ['60 Hz', '250 Hz', '1 kHz', '4 kHz', '12 kHz'];
+    var h = '<div class="group"><h3>Equalizer</h3>' +
+      '<div class="setrow"><span class="mid"><span class="t">Equalizer</span><span class="s">' + (App.player.native ? '5-band, applied by the native player' : 'Stored here — the web player cannot change YouTube audio, so EQ works in the Android app') + '</span></span>' + toggleHTML('eqEnabled', st.get('eqEnabled')) + '</div>' +
+      '<div class="presets">' + presets.map(function (p) { return '<button class="' + (st.get('eqPreset') === p ? 'on' : '') + '" data-action="eq-preset" data-p="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
+      '<div class="eqrow" style="margin-top:12px">' + bands.map(function (b, i) {
+        return '<div class="eqcol"><input type="range" min="-12" max="12" step="1" value="' + (st.get('eqBands')[i] || 0) + '" data-eq-band="' + i + '"><span class="db" id="eq-db-' + i + '">' + (st.get('eqBands')[i] || 0) + ' dB</span><span class="hz">' + b + '</span></div>';
+      }).join('') + '</div></div>' +
+      '<div class="group"><h3>Sound</h3>' +
+      settingRow('volumeLeveling', 'Volume leveling', 'Every song plays at the same loudness') +
+      '<div class="setrow"><span class="mid"><span class="t">Crossfade</span><span class="s">Blend songs into each other</span></span><select class="sel" data-setting-select="crossfade">' +
+      [0, 2, 4, 6, 8].map(function (v) { return '<option value="' + v + '"' + (st.get('crossfade') === v ? ' selected' : '') + '>' + (v === 0 ? 'Off' : v + 's') + '</option>'; }).join('') + '</select></div>' +
+      settingRow('gapless', 'Gapless playback', 'No space between songs') +
+      settingRow('monoAudio', 'Mono audio', 'Merge left and right — for one earbud') +
+      '<div class="setrow"><span class="mid"><span class="t">Left / Right balance</span><span class="s">Shift volume left or right</span></span><input type="range" min="-1" max="1" step="0.1" value="' + st.get('balance') + '" data-setting-range="balance" style="width:130px"></div></div>';
+    return h;
+  };
+
+  function bindEQ() {
+    document.querySelectorAll('[data-eq-band]').forEach(function (el) {
+      el.addEventListener('input', function () {
+        var i = parseInt(el.dataset.eqBand, 10);
+        var bands = App.store.get('eqBands'); bands[i] = parseInt(el.value, 10);
+        App.store.set('eqBands', bands);
+        App.store.set('eqPreset', 'Custom');
+        var db = $('#eq-db-' + i); if (db) db.textContent = el.value + ' dB';
+        // v1.16: the slider is in dB (-12..12) but the native bridge
+        // takes millibels — the old code sent the raw dB value, so a
+        // +12 dB slider moved the EQ by 0.12 dB (inaudible).
+        App.player._call('setEqBand', [i, parseInt(el.value, 10) * 100]);
+      });
+    });
+  }
+
+  Screens.sources = function () {
+    var src = App.store.get('streamSources');
+    function card(id, name, desc, group) {
+      // v1.16: WEB_CREATOR needs a YouTube sign-in the app does not have
+      // and is never actually tried — show it disabled instead of an
+      // ON toggle that does nothing.
+      if (id === 'WEB_CREATOR') {
+        return '<div class="setrow" style="opacity:.55"><span class="ic">▶</span><span class="mid"><span class="t">' + esc(name) + '</span><span class="s">' + esc(desc) + ' — needs a YouTube sign-in, not available</span></span><span class="lt">Off</span></div>';
+      }
+      return '<div class="setrow"><span class="ic">▶</span><span class="mid"><span class="t">' + esc(name) + '</span><span class="s">' + esc(desc) + '</span></span>' + toggleHTML('src:' + id, !!src[id]) + '</div>';
+    }
+    return '<p style="color:var(--muted);line-height:1.5;margin-bottom:6px">If a song will not play, the app tries the next source automatically. SABR is off by default.</p>' +
+      '<div class="group"><h3>Web clients</h3>' +
+      card('WEB_REMIX', 'WEB_REMIX', 'YouTube Music web client: the primary client') +
+      card('TVHTML5', 'TVHTML5', 'YouTube TV client: anonymous fallback, no sign-in needed') + '</div>' +
+      '<div class="group"><h3>Native clients</h3>' +
+      card('visionOS', 'visionOS', 'Apple direct-URL client: most reliable fallback, no cipher or sign-in') + '</div>' +
+      '<div class="group"><h3>Creator clients</h3>' +
+      card('WEB_CREATOR', 'WEB_CREATOR', 'YouTube Studio web client: requires sign-in') + '</div>' +
+      '<div class="group"><h3>Experimental</h3>' +
+      card('SABR', 'SABR streaming', 'Stream via the SABR protocol instead of a direct URL. Off by default; takes effect on the next track.') + '</div>';
+  };
+
+  /* ---------- sign-in ---------- */
+  Screens.signin = function () {
+    var connected = App.api.connected();
+    return '<div class="centerbox"><div class="logo">♪</div>' +
+      '<h2 style="text-align:center;font-size:24px">Sign in to Jewish Music</h2>' +
+      '<p style="text-align:center;color:var(--muted);margin:10px 0 20px;line-height:1.5">Your playlists, favorites and settings<br>follow you across Android, iPhone and PC.</p>' +
+      (connected ? '' : '<div class="lyr-note">The sign-in server is not connected yet (BACKEND_URL is not set). You can still use the whole app without signing in — sign-in will work once the backend is live.</div>') +
+      '<label class="fl">Username</label><input id="si-user" class="txt" placeholder="Username" autocomplete="username">' +
+      '<label class="fl">Password</label><input id="si-pass" class="txt" type="password" placeholder="Password" autocomplete="current-password">' +
+      '<button class="btn block" data-action="signin-go">Sign in</button>' +
+      '<button class="btn ghost block" data-action="signup-go">Create an account</button>' +
+      '<div id="si-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
+  };
+
+  function bindSignin() {
+    var go = function (mode) {
+      var u = ($('#si-user') || {}).value || '', p = ($('#si-pass') || {}).value || '';
+      var msg = $('#si-msg');
+      if (!u.trim() || !p) { if (msg) msg.textContent = 'Enter a username and password.'; return; }
+      if (!App.api.connected()) { if (msg) msg.textContent = 'The sign-in server is not connected yet.'; return; }
+      var call = mode === 'signup' ? App.api.signup(u.trim(), p) : App.api.signin(u.trim(), p);
+      call.then(function (r) {
+        if (r.error) { if (msg) msg.textContent = r.error === 'no-backend' ? 'The sign-in server is not connected yet.' : String(r.error); return; }
+        if (r.token) {
+          // v1.16: keep the per-user locks from the profile — the old
+          // code stored only username/token/isAdmin and dropped them,
+          // so admin locks never applied to anyone.
+          App.store.set('user', { username: u.trim(), token: r.token, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          App.applyUserLocks();
+          toast('Signed in as ' + u.trim());
+          App.api.syncGet().then(function (s) {
+            if (s && !s.error) {
+              if (s.playlists) App.store.set('playlists', s.playlists);
+              if (s.favorites) App.store.set('favorites', s.favorites);
+            }
+          });
+          App.go('home');
+        } else if (msg) msg.textContent = 'Could not sign in — check the username and password.';
+      });
+    };
+    document.querySelectorAll('[data-action="signin-go"]').forEach(function (b) { b.addEventListener('click', function () { go('signin'); }); });
+    document.querySelectorAll('[data-action="signup-go"]').forEach(function (b) { b.addEventListener('click', function () { go('signup'); }); });
+  }
+
+  /* ---------- admin (in-app control center) ---------- */
+  Screens.admin = function () {
+    var u = App.store.get('user');
+    var tabs = [['users', 'Users'], ['songs', 'Songs'], ['lyrics', 'Lyrics'], ['banner', 'Banner'], ['curated', 'Curated'], ['activity', 'Activity']];
+    var h = '';
+    if (!u || !u.isAdmin) {
+      h += '<div class="lyr-note">The Admin Panel is for the admin. ' + (u ? 'You are signed in as ' + esc(u.username) + ', which is not an admin account.' : 'Sign in with an admin account to manage users, songs, lyrics and the announcement banner.') + '</div>' +
+        '<button class="btn block" data-nav="signin">Sign in</button>';
+    }
+    if (!App.api.connected()) {
+      h += '<div class="lyr-note">The admin server is not connected yet (BACKEND_URL is not set). Banner and curated playlists below are saved on this device for now and will sync once the backend is live.</div>';
+    }
+    h += '<div class="admin-tabs">' + tabs.map(function (t) {
+      return '<button class="' + (App.adminTab === t[0] ? 'on' : '') + '" data-action="admin-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div><div id="admin-body">' + adminTabHTML() + '</div>';
+    return h;
+  };
+
+  function adminTabHTML() {
+    var tab = App.adminTab, st = App.store;
+    if (tab === 'users') {
+      var users = App._adminUsers || [];
+      return '<div class="group"><h3>Add account</h3>' +
+        '<label class="fl">Username</label><input id="au-user" class="txt" placeholder="Username">' +
+        '<label class="fl">Password</label><input id="au-pass" class="txt" type="password" placeholder="Password">' +
+        '<button class="btn block" data-action="admin-create-user">Create account</button></div>' +
+        '<div class="group"><h3>Accounts (' + users.length + ')</h3>' +
+        (users.length ? users.map(function (x) {
+          return '<div class="logrow"><b>' + esc(x.username) + '</b> ' + (x.isAdmin ? '<span class="pill pink">Admin</span>' : '') +
+            '<div class="lt">Locks: videos ' + (x.locks && x.locks.videos ? 'blocked' : 'allowed') + ' • women’s voices ' + (x.locks && x.locks.womenVoices ? 'blocked' : 'allowed') + ' • downloads ' + (x.locks && x.locks.downloads ? 'blocked' : 'allowed') + ' • max devices: ' + (x.maxDevices || '—') + '</div>' +
+            '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+            '<button class="btn ghost" data-action="admin-toggle-lock" data-u="' + esc(x.username) + '" data-lock="videos">Videos: ' + (x.locks && x.locks.videos ? 'blocked' : 'allowed') + '</button>' +
+            '<button class="btn ghost" data-action="admin-toggle-lock" data-u="' + esc(x.username) + '" data-lock="womenVoices">Women’s voices: ' + (x.locks && x.locks.womenVoices ? 'blocked' : 'allowed') + '</button>' +
+            '<button class="btn ghost" data-action="admin-toggle-lock" data-u="' + esc(x.username) + '" data-lock="downloads">Downloads: ' + (x.locks && x.locks.downloads ? 'blocked' : 'allowed') + '</button></div>' +
+            '<div style="display:flex;gap:8px;margin-top:8px;align-items:center"><span class="lt">Max devices (0 = unlimited)</span>' +
+            '<input id="amd-' + esc(x.username) + '" class="txt" type="number" min="0" value="' + (x.maxDevices || 0) + '" style="width:70px">' +
+            '<button class="btn ghost" data-action="admin-set-maxdev" data-u="' + esc(x.username) + '">Save</button></div>' +
+            '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+            '<button class="btn ghost" data-action="admin-reset-pass" data-u="' + esc(x.username) + '">Reset password</button>' +
+            '<button class="btn ghost" data-action="admin-force-signout" data-u="' + esc(x.username) + '">Force sign-out</button></div></div>';
+        }).join('') : '<div class="empty">No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.') + '</div>') + '</div>' +
+        '<div class="group"><h3>Everyone</h3>' +
+        '<div class="setrow"><span class="mid"><span class="t">Require Login</span><span class="s">OFF: anyone can open and play. ON: a username and password is needed first.</span></span>' + toggleHTML('requireLogin', st.get('requireLogin')) + '</div></div>';
+    }
+    if (tab === 'songs') {
+      return '<div class="group"><h3>Add a song / video live</h3>' +
+        '<label class="fl">YouTube link</label><input id="as-url" class="txt" placeholder="https://www.youtube.com/watch?v=…">' +
+        '<label class="fl">Title</label><input id="as-title" class="txt" placeholder="Song title">' +
+        '<label class="fl">Singer</label><input id="as-artist" class="txt" placeholder="Singer name">' +
+        '<label class="fl">Album (leave empty for a single)</label><input id="as-album" class="txt" placeholder="Album name">' +
+        '<button class="btn block" data-action="admin-add-song">Add song</button></div>' +
+        '<div class="group"><h3>Hide</h3>' +
+        '<label class="fl">Hide a song (YouTube video ID)</label><input id="as-hide-song" class="txt" placeholder="Video ID, e.g. 8Be-_tkVljQ">' +
+        '<button class="btn ghost block" data-action="admin-hide-song">Hide song globally</button>' +
+        '<label class="fl">Hide a singer (singer name)</label><input id="as-hide-artist" class="txt" placeholder="Singer name, e.g. Ishay Ribo">' +
+        '<button class="btn ghost block" data-action="admin-hide-artist">Hide singer globally</button></div>';
+    }
+    if (tab === 'lyrics') {
+      // v1.16: prefill from the lyrics screen's "Add lyrics" shortcut.
+      var pre = App._lyricsPrefill || ''; App._lyricsPrefill = '';
+      return '<div class="group"><h3>Add / edit lyrics</h3>' +
+        '<label class="fl">Song (YouTube video ID)</label><input id="al-vid" class="txt" placeholder="Video ID" value="' + esc(pre) + '">' +
+        '<label class="fl">Lyrics</label><textarea id="al-text" class="txt" placeholder="Paste the lyrics, in the language of the song…"></textarea>' +
+        '<button class="btn block" data-action="admin-save-lyrics">Save lyrics</button></div>';
+    }
+    if (tab === 'banner') {
+      return '<div class="group"><h3>Home announcement banner</h3>' +
+        '<label class="fl">Banner text (empty clears it)</label><textarea id="ab-text" class="txt">' + esc(st.get('banner') || '') + '</textarea>' +
+        '<button class="btn block" data-action="admin-save-banner">Save banner</button>' +
+        '<button class="btn ghost block" data-action="admin-clear-banner">Clear banner</button></div>';
+    }
+    if (tab === 'curated') {
+      var cur = st.get('curated') || [];
+      return '<div class="group"><h3>Curated playlists</h3>' +
+        '<label class="fl">Name (e.g. Shabbos, Wedding)</label><input id="ac-name" class="txt" placeholder="Playlist name">' +
+        '<label class="fl">Songs (YouTube video IDs, one per line)</label><textarea id="ac-songs" class="txt" placeholder="8Be-_tkVljQ&#10;E01BBtVXHWA"></textarea>' +
+        '<button class="btn block" data-action="admin-save-curated">Add curated playlist</button></div>' +
+        (cur.length ? cur.map(function (p) {
+          return '<div class="logrow"><b>' + esc(p.name) + '</b><div class="lt">' + (p.songs || []).length + ' songs • shows on everyone’s Home</div></div>';
+        }).join('') : '<div class="empty">No curated playlists yet.</div>');
+    }
+    if (tab === 'activity') {
+      var log = App._adminActivity || [];
+      return '<div class="group"><h3>Activity log</h3>' +
+        '<div style="display:flex;gap:10px;margin-bottom:10px"><select class="sel" id="aa-filter" style="flex:1"><option value="">All activity</option><option>sign-in</option><option>account</option><option>lock</option><option>force-signout</option><option>song</option><option>lyrics</option><option>banner</option></select>' +
+        '<input id="aa-q" class="txt" style="flex:1" placeholder="Search by username…"></div>' +
+        '<button class="btn ghost block" data-action="admin-load-activity">Search</button></div>' +
+        (log.length ? log.map(function (e) {
+          return '<div class="logrow"><b>' + esc(e.action || '') + '</b> — ' + esc(e.username || '') + '<div>' + esc(e.detail || '') + '</div><div class="lt">' + (e.at ? new Date(e.at).toLocaleString() : '') + '</div></div>';
+        }).join('') : '<div class="empty">No activity loaded. ' + (App.api.connected() ? 'Tap Search to load the log.' : 'Connect the backend to see the live log.') + '</div>');
+    }
+    return '';
+  }
+
+  App.bindAdmin = function () {
+    if (App.api.connected()) {
+      App.api.adminUsers().then(function (r) {
+        if (r && !r.error && Array.isArray(r)) {
+          // v1.18: only re-render when the users list actually CHANGED.
+          // The old code re-rendered on every fetch, and every render
+          // re-fetched — an infinite render loop that starved the UI
+          // (the admin screen spun forever, on the phone and in tests).
+          var old = App._adminUsers || [];
+          var same = old.length === r.length && r.every(function (u, i) {
+            return old[i] && old[i].username === u.username && old[i].isAdmin === u.isAdmin &&
+              (old[i].maxDevices || 0) === (u.maxDevices || 0);
+          });
+          App._adminUsers = r;
+          if (!same && App.route === 'admin') App.render();
+        }
+      });
+    }
+  };
+
+  /* ---------- extra actions (second delegation layer) ---------- */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-action]');
+    if (!t) return;
+    var a = t.dataset.action, d = t.dataset;
+    if (a === 'clear-search') { App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
+    // v1.18: Singers page — clear the search box, switch grid/list layout.
+    if (a === 'clear-singers-search') {
+      App.singersQ = '';
+      var si = $('#singers-input'); if (si) { si.value = ''; si.focus(); }
+      var sr = $('#singers-results'); if (sr) sr.innerHTML = singersResultsHTML();
+      return;
+    }
+    if (a === 'singers-layout') {
+      App.singersLayout = d.layout === 'list' ? 'list' : 'grid';
+      var sr2 = $('#singers-results'); if (sr2) sr2.innerHTML = singersResultsHTML();
+      document.querySelectorAll('.lt-btn').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.layout === App.singersLayout);
+      });
+      return;
+    }
+    // v1.18: play an artist's songs from the ⋮ menu on the Singers page.
+    if (a === 'play-artist') {
+      hideSheet();
+      var artist = App.catalog.byId[d.artist];
+      if (!artist) return;
+      var asongs = (artist.songs || []).map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+      if (!asongs.length) { toast('No songs for this singer.'); return; }
+      if (!requireLoginOk()) { App.go('signin'); return; }
+      App._lastList = asongs;
+      App.play(asongs[0]);
+      return;
+    }
+    if (a === 'remove-from-playlist') { App.store.removeFromPlaylist(d.pl, d.song); App.render(); return; }
+    if (a === 'sleep-menu') {
+      showSheet('<h3 style="margin-bottom:10px">Sleep timer</h3><div class="sleepopts">' +
+        [0, 15, 30, 45, 60, 90].map(function (m) {
+          return '<button class="' + (App.store.get('sleepTimer') === m ? 'on' : '') + '" data-action="sleep" data-min="' + m + '">' + (m === 0 ? 'Off' : m + ' min') + '</button>';
+        }).join('') + '</div>');
+      return;
+    }
+    if (a === 'show-quality') {
+      showSheet('<h3 style="margin-bottom:10px">Video quality</h3><div class="sleepopts">' +
+        ['auto', '1080p', '720p', '360p', '144p'].map(function (q) {
+          return '<button class="' + ((App.store.get('videoQuality') || 'auto') === q ? 'on' : '') + '" data-action="quality" data-q="' + q + '">' + q + '</button>';
+        }).join('') + '</div>');
+      return;
+    }
+    if (a === 'fullscreen') {
+      var box = $('#np-box');
+      if (box) {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (box.requestFullscreen) box.requestFullscreen();
+      }
+      return;
+    }
+    if (a === 'np-more') {
+      showSheet('<h3 style="margin-bottom:10px">More</h3><div class="sleepopts">' +
+        [0.75, 1, 1.25, 1.5].map(function (v) {
+          return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
+        }).join('') + '</div>' +
+        '<button class="setrow" data-action="download"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
+        '<button class="setrow" data-nav="eq"><span class="mid"><span class="t">Audio &amp; Equalizer</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+        '<button class="setrow" data-nav="sources"><span class="mid"><span class="t">Stream sources</span></span><span class="chev">' + chevSvg() + '</span></button>');
+      return;
+    }
+    if (a === 'eq-preset') {
+      // v1.16: dB tables aligned to the native millibel tables in
+      // PlayerManager.presetLevels (Bass Boost 6/3/0/0/1, Vocal
+      // -2/0/3/4/2, Concert 2/0/-1/2/4) — the old values showed different
+      // numbers on the sliders than what was actually applied.
+      var presets = { 'Flat': [0, 0, 0, 0, 0], 'Bass Boost': [6, 3, 0, 0, 1], 'Vocal': [-2, 0, 3, 4, 2], 'Warm': [3, 2, 0, -1, -2], 'Concert': [2, 0, -1, 2, 4] };
+      App.store.set('eqPreset', d.p);
+      App.store.set('eqBands', presets[d.p] || [0, 0, 0, 0, 0]);
+      App.player._call('setEqPreset', [d.p]);
+      App.render(); return;
+    }
+    if (a === 'signout') {
+      App.api.signout();
+      App.store.set('user', null);
+      // v1.16: signing out clears the admin's locks for this account —
+      // the device goes back to its owner's own settings.
+      App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
+      toast('Signed out'); App.render(); return;
+    }
+    if (a === 'pin-setup') {
+      showSheet('<h3 style="margin-bottom:6px">PIN for filters</h3><p style="color:var(--muted);line-height:1.5">A 4-digit PIN. Changing Block videos or Women’s voices will ask for it.</p>' +
+        '<label class="fl">New 4-digit PIN</label><input id="pin-new" class="txt" inputmode="numeric" maxlength="4" placeholder="••••">' +
+        '<button class="btn block" data-action="pin-save">Save PIN</button>');
+      return;
+    }
+    if (a === 'pin-save') {
+      var pin = ($('#pin-new') || {}).value || '';
+      if (!/^\d{4}$/.test(pin)) { toast('Enter a 4-digit PIN'); return; }
+      App.store.set('pin', pin);
+      App.store.set('pinLockVideos', true); App.store.set('pinLockVoices', true);
+      hideSheet(); toast('PIN set'); App.render(); return;
+    }
+    if (a === 'add-lyrics-here') {
+      var sLyr = App.player.current;
+      if (sLyr) App._lyricsPrefill = sLyr.videoId;
+      App.adminTab = 'lyrics';
+      App.go('admin');
+      return;
+    }
+    if (a === 'admin-tab') { App.adminTab = d.tab; App.render(); return; }
+    if (a === 'admin-create-user') {
+      var u = ($('#au-user') || {}).value || '', p = ($('#au-pass') || {}).value || '';
+      if (!u.trim() || !p) { toast('Enter a username and password'); return; }
+      App.api.adminCreateUser(u.trim(), p).then(function (r) {
+        if (r && r.error) { toast(r.error === 'Backend not connected yet' ? 'Backend not connected yet' : String(r.error)); return; }
+        toast('Account created: ' + u.trim()); App.bindAdmin();
+      });
+      return;
+    }
+    if (a === 'admin-reset-pass') {
+      var np = prompt('New password for ' + d.u + ':');
+      if (!np) return;
+      App.api.adminResetPassword(d.u, np).then(function (r) { toast(r && r.error ? String(r.error) : 'Password reset for ' + d.u); });
+      return;
+    }
+    if (a === 'admin-force-signout') {
+      App.api.adminForceSignout(d.u).then(function (r) { toast(r && r.error ? String(r.error) : d.u + ' signed out everywhere'); });
+      return;
+    }
+    if (a === 'admin-toggle-lock') {
+      var usr = (App._adminUsers || []).filter(function (x) { return x.username === d.u; })[0];
+      if (!usr) return;
+      var lk = usr.locks || { videos: false, womenVoices: false, downloads: false };
+      lk[d.lock] = !lk[d.lock];
+      App.api.adminLocks(d.u, lk).then(function (r) {
+        if (r && r.error) { toast(String(r.error)); return; }
+        usr.locks = lk;
+        toast(d.u + ': ' + d.lock + ' ' + (lk[d.lock] ? 'blocked' : 'allowed'));
+        App.render();
+      });
+      return;
+    }
+    if (a === 'admin-set-maxdev') {
+      var inp = document.getElementById('amd-' + d.u);
+      var n = inp ? parseInt(inp.value, 10) : NaN;
+      if (isNaN(n) || n < 0) { toast('Enter a number (0 = unlimited)'); return; }
+      App.api.adminMaxDevices(d.u, n).then(function (r) {
+        if (r && r.error) { toast(String(r.error)); return; }
+        var usr2 = (App._adminUsers || []).filter(function (x) { return x.username === d.u; })[0];
+        if (usr2) usr2.maxDevices = n;
+        toast(d.u + ': max devices set to ' + (n === 0 ? 'unlimited' : n));
+        App.render();
+      });
+      return;
+    }
+    if (a === 'admin-add-song') {
+      var o = { youtubeUrl: ($('#as-url') || {}).value || '', title: ($('#as-title') || {}).value || '', artist: ($('#as-artist') || {}).value || '', album: ($('#as-album') || {}).value || '' };
+      if (!o.youtubeUrl || !o.title) { toast('Add a YouTube link and a title'); return; }
+      App.api.adminAddSong(o).then(function (r) { toast(r && r.error ? (r.error === 'no-backend' ? 'Backend not connected yet — saved locally for now' : String(r.error)) : 'Song added — everyone sees it'); });
+      return;
+    }
+    if (a === 'admin-hide-song') {
+      var vid = ($('#as-hide-song') || {}).value || '';
+      if (!vid.trim()) { toast('Enter a video ID'); return; }
+      App.store.data.hiddenSongs[vid.trim()] = true; App.store.save();
+      App.api.adminHideSong(vid.trim(), true).then(function () {});
+      toast('Song hidden globally'); App.render(); return;
+    }
+    if (a === 'admin-hide-artist') {
+      var aid = ($('#as-hide-artist') || {}).value || '';
+      if (!aid.trim()) { toast('Enter a singer name'); return; }
+      // v1.16: lowercase the key — isHiddenSinger() lowercases before
+      // lookup, so the old mixed-case key never matched and the hide
+      // silently did nothing on this device.
+      App.store.data.hiddenArtists[aid.trim().toLowerCase()] = true; App.store.save();
+      App.api.adminHideArtist(aid.trim(), true).then(function () {});
+      toast('Singer hidden globally'); App.render(); return;
+    }
+    if (a === 'admin-save-lyrics') {
+      var vid2 = ($('#al-vid') || {}).value || '', txt = ($('#al-text') || {}).value || '';
+      if (!vid2.trim() || !txt.trim()) { toast('Enter a video ID and the lyrics'); return; }
+      App.catalog.lyrics[vid2.trim()] = txt;
+      App.api.adminSaveLyrics(vid2.trim(), txt).then(function (r) { toast(r && r.error ? (r.error === 'no-backend' ? 'Saved on this device for now' : String(r.error)) : 'Lyrics saved'); });
+      return;
+    }
+    if (a === 'admin-save-banner') {
+      var b = ($('#ab-text') || {}).value || '';
+      App.store.set('banner', b);
+      App.api.adminBanner(b).then(function () {});
+      toast(b ? 'Banner saved — everyone sees it on Home' : 'Banner cleared'); return;
+    }
+    if (a === 'admin-clear-banner') {
+      App.store.set('banner', '');
+      App.api.adminBanner('').then(function () {});
+      toast('Banner cleared'); App.render(); return;
+    }
+    if (a === 'admin-save-curated') {
+      var name = ($('#ac-name') || {}).value || '';
+      var songs = (($('#ac-songs') || {}).value || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!name.trim() || !songs.length) { toast('Enter a name and at least one song'); return; }
+      var cur = App.store.get('curated') || [];
+      cur.push({ id: 'cur_' + Date.now().toString(36), name: name.trim(), songs: songs });
+      App.store.set('curated', cur);
+      App.api.adminSaveCurated({ name: name.trim(), songs: songs }).then(function () {});
+      toast('Curated playlist added'); App.render(); return;
+    }
+    if (a === 'admin-load-activity') {
+      var f = ($('#aa-filter') || {}).value || '', q = ($('#aa-q') || {}).value || '';
+      App.api.adminActivity(f, q).then(function (r) {
+        if (r && r.error) { toast(r.error === 'no-backend' ? 'Backend not connected yet' : String(r.error)); return; }
+        App._adminActivity = Array.isArray(r) ? r : (r.items || []);
+        App.render();
+      });
+      return;
+    }
+  });
+
+  /* ---------- check for new songs (v1.16) ----------
+     The old Settings button called searchNewSongs('','') and dropped the
+     results. Now it pulls YouTube Music for the user's top artists from
+     play history (fallback: the artists with the most songs), one artist
+     at a time, and shows what it found in a sheet — each result plays,
+     and is added to the in-memory catalog so Search finds it this
+     session. On the web the pull is native-only, so the shim's error is
+     shown instead. */
+  App.checkNewSongs = function () {
+    var c = App.catalog, st = App.store;
+    var counts = {};
+    (st.get('history') || []).forEach(function (h) {
+      var s = c.songById(h.videoId); if (!s) return;
+      counts[s.artist] = (counts[s.artist] || 0) + 1;
+    });
+    var artists = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).slice(0, 3);
+    if (!artists.length) {
+      artists = c.artists.slice().sort(function (a, b) { return (b.songs || []).length - (a.songs || []).length; }).slice(0, 3).map(function (a) { return a.n; });
+    }
+    if (!artists.length) { toast('No artists to check'); return; }
+    App._newSongs = { artists: artists, idx: 0, results: [] };
+    toast('Checking ' + artists[0] + ' for new songs…');
+    var res = App.player._call('searchNewSongs', [artists[0], '']);
+    if (res && typeof res.then === 'function') {
+      res.then(function (r) { if (r && r.error) toast(r.error); });
+    }
+  };
+
+  App.onNewSongsResult = function (ev) {
+    var ns = App._newSongs;
+    if (!ns) return;
+    (ev.results || []).forEach(function (r) {
+      if (!r || !r.videoId || (r.title || '').indexOf('ERROR:') === 0) return;
+      if (ns.results.some(function (x) { return x.videoId === r.videoId; })) return;
+      if (App.catalog.songById(r.videoId)) return; // already in the catalog
+      ns.results.push(r);
+    });
+    ns.idx++;
+    if (ns.idx < ns.artists.length) {
+      toast('Checking ' + ns.artists[ns.idx] + ' for new songs…');
+      App.player._call('searchNewSongs', [ns.artists[ns.idx], '']);
+      return;
+    }
+    App._newSongs = null;
+    if (!ns.results.length) { toast('No new songs found'); return; }
+    App.catalog.addOverlaySongs(ns.results.map(function (r) {
+      return { videoId: r.videoId, title: r.title, singer: r.artist, album: '', kind: 'song' };
+    }));
+    var rows = ns.results.map(function (r) {
+      return '<button class="setrow" data-play="' + esc(r.videoId) + '"><img src="' + esc(r.thumb || ('https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg')) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><span class="mid"><span class="t">' + esc(r.title) + '</span><span class="s">' + esc(r.artist || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    }).join('');
+    showSheet('<h3 style="margin-bottom:6px">New songs found (' + ns.results.length + ')</h3><p style="color:var(--muted);margin-bottom:12px">From YouTube — tap one to play it.</p>' + rows);
+  };
+
+  /* ---------- settings changes (toggles / selects / ranges) ---------- */
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.matches('[data-setting]')) {
+      var key = el.dataset.setting;
+      var checked = el.checked;
+      if (key === 'voiceFilterToggle') {
+        // v1.16: admin lock + PIN gate. The old code returned early here,
+        // so the PIN gate below never ran for women's voices at all.
+        var alW = App.store.get('adminLocks') || {};
+        if (alW.womenVoices) { el.checked = !checked; toast('Women’s voices are locked by the admin for your account'); return; }
+        if (App.store.get('pinLockVoices') && App.store.get('pin')) {
+          askPin(function (ok) {
+            if (!ok) { el.checked = !checked; toast('Wrong PIN'); return; }
+            applyVoiceFilterToggle(checked);
+          });
+          el.checked = !checked; // revert until PIN confirms
+          return;
+        }
+        applyVoiceFilterToggle(checked);
+        return;
+      }
+      if (key.indexOf('src:') === 0) {
+        var id = key.slice(4);
+        if (id === 'WEB_CREATOR') { el.checked = false; toast('WEB_CREATOR needs a YouTube sign-in — not available'); return; }
+        var src = App.store.get('streamSources'); src[id] = checked;
+        App.store.set('streamSources', src);
+        App.player._call('setStreamSource', [id, checked]);
+        toast(id + (checked ? ' on' : ' off'));
+        return;
+      }
+      // PIN-gated filters.
+      var st = App.store;
+      // v1.16: admin lock — a filter the admin forced on cannot be
+      // switched off from this device.
+      var al = st.get('adminLocks') || {};
+      if (key === 'blockVideos' && al.videos) { el.checked = !checked; toast('Videos are locked by the admin for your account'); return; }
+      if ((key === 'blockVideos' && st.get('pinLockVideos') && st.get('pin')) ||
+          (key === 'voiceFilter' && st.get('pinLockVoices') && st.get('pin'))) {
+        askPin(function (ok) {
+          if (!ok) { el.checked = !checked; toast('Wrong PIN'); return; }
+          applySetting(key, checked);
+        });
+        el.checked = !checked; // revert until PIN confirms
+        return;
+      }
+      applySetting(key, checked);
+      return;
+    }
+    if (el.matches('[data-setting-select]')) {
+      var k = el.dataset.settingSelect, v = el.value;
+      if (k === 'playbackSpeed' || k === 'crossfade') v = parseFloat(v);
+      App.store.set(k, v);
+      if (k === 'playbackSpeed') App.player.setSpeed(v);
+      if (k === 'crossfade') App.player._call('setCrossfade', [v]);
+      App.player._pushSettings();
+      return;
+    }
+    if (el.matches('[data-setting-range]')) {
+      var k2 = el.dataset.settingRange;
+      App.store.set(k2, parseFloat(el.value));
+      if (k2 === 'balance') App.player._call('setBalance', [parseFloat(el.value)]);
+      return;
+    }
+    if (el.id === 'import-file' && el.files && el.files[0]) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var n = App.store.importPlaylists(reader.result);
+          toast('Imported ' + n + ' playlists'); App.render();
+        } catch (err) { toast('That file could not be imported'); }
+      };
+      reader.readAsText(el.files[0]);
+      return;
+    }
+    if (el.id === 'np-seek') { App.player.seekTo(parseFloat(el.value) || 0); return; }
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'np-seek') {
+      var seek = e.target;
+      seek.style.setProperty('--fill', ((seek.value / Math.max(1, seek.max)) * 100) + '%');
+      var pos = $('#np-pos'); if (pos) pos.textContent = fmtDur(parseFloat(seek.value) || 0);
+    }
+  });
+
+  function applyVoiceFilterToggle(checked) {
+    App.store.set('voiceFilter', checked ? 'all' : 'hide-women');
+    App.player._pushSettings();
+    toast(checked ? 'Women’s voices shown' : 'Women’s voices hidden');
+    App.render();
+  }
+
+  function applySetting(key, checked) {
+    App.store.set(key, checked);
+    App.player._pushSettings();
+    if (key === 'blockVideos' && checked) App.homeTab = 'music';
+    if (key === 'offlineOnly' || key === 'blockVideos') App.render();
+    // v1.16: Acapella Only actually filters now (catalog flag + re-render).
+    // It used to be stored and pushed to native, where nothing read it.
+    if (key === 'acapellaOnly') {
+      App.catalog.acapellaOnly = checked;
+      App.render();
+    }
+    // The Require Login toggle is the admin's global setting — sync it to the backend.
+    if (key === 'requireLogin' && App.api.connected() && App.store.get('user') && App.store.get('user').isAdmin) {
+      App.api.adminSaveSettings({ require_login: checked ? 'true' : 'false' }).then(function () {});
+    }
+    App.syncSoon();
+  }
+
+  function askPin(done) {
+    showSheet('<h3 style="margin-bottom:6px">Enter PIN</h3><p style="color:var(--muted)">Changing this filter needs the PIN.</p>' +
+      '<label class="fl">4-digit PIN</label><input id="pin-check" class="txt" inputmode="numeric" maxlength="4" placeholder="••••">' +
+      '<button class="btn block" id="pin-ok">OK</button>');
+    var ok = $('#pin-ok');
+    if (ok) ok.addEventListener('click', function () {
+      var v = ($('#pin-check') || {}).value || '';
+      hideSheet();
+      done(v === App.store.get('pin'));
+    });
+  }
+
+  App.syncSoon = function () {
+    if (!App.api.connected() || !App.store.get('user')) return;
+    clearTimeout(App._syncT);
+    App._syncT = setTimeout(function () { App.api.syncPush(); }, 1500);
+  };
+
+  /* ---------- floating pill mini-player ---------- */
+  App.updateMiniPlayer = function () {
+    var pill = $('#minipill');
+    var p = App.player;
+    if (!p || !p.current) { pill.classList.add('hidden'); return; }
+    if (App.route === 'nowplaying') { pill.classList.add('hidden'); return; }
+    pill.classList.remove('hidden');
+    var song = p.current;
+    var frac = p.duration > 0 ? Math.min(1, (p.position || 0) / p.duration) : 0;
+    var C = 2 * Math.PI * 24;
+    $('#mp-cover').src = thumb(song);
+    $('#mp-title').textContent = song.title || '';
+    $('#mp-artist').textContent = song.artist || '';
+    $('#mp-ring').style.strokeDashoffset = String(C * (1 - frac));
+    var heart = $('#mp-heart');
+    heart.innerHTML = heartSvg(App.store.isFav(song.videoId), 22);
+    heart.classList.toggle('on', App.store.isFav(song.videoId));
+  };
+
+  function bindMiniPlayer() {
+    var pill = $('#minipill');
+    var startX = 0, startY = 0, dx = 0;
+    pill.addEventListener('touchstart', function (e) { startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; }, { passive: true });
+    pill.addEventListener('touchmove', function (e) {
+      dx = e.touches[0].clientX - startX;
+      if (Math.abs(dx) > 10) pill.style.transform = 'translateX(' + dx + 'px)';
+    }, { passive: true });
+    pill.addEventListener('touchend', function () {
+      pill.style.transform = '';
+      if (Math.abs(dx) > 80) {
+        // Swipe away stops the music and dismisses the pill.
+        App.player.stop();
+        pill.classList.add('dismiss');
+        setTimeout(function () { pill.classList.remove('dismiss'); App.updateMiniPlayer(); }, 250);
+        toast('Music stopped');
+      }
+    });
+    pill.addEventListener('click', function (e) {
+      if (e.target.closest('#mp-heart')) {
+        var on = App.store.toggleFav(App.player.current.videoId);
+        App.updateMiniPlayer();
+        toast(on ? 'Added to Favorites' : 'Removed from Favorites');
+        return;
+      }
+      if (e.target.closest('#mp-person')) {
+        // v1.16: guard — a current track with no artistId used to open
+        // "singer/undefined".
+        if (App.player.current && App.player.current.artistId) App.go('singer/' + encodeURIComponent(App.player.current.artistId));
+        return;
+      }
+      App.go('nowplaying');
+    });
+  }
+
+  /* ---------- boot ---------- */
+  App.boot = function () {
+    if (App.started) return;
+    App.started = true;
+    App.store = new window.JMStore();
+    App.api = new window.JMAPI(App.store);
+    App.catalog = new window.JMCatalog();
+    bindMiniPlayer();
+    $('#backbtn').addEventListener('click', function () { App.back(); });
+    // v1.18: hamburger opens the side drawer (the gear button is gone —
+    // Settings lives in the drawer now). Backdrop closes it.
+    var menuBtn = $('#menubtn');
+    if (menuBtn) menuBtn.addEventListener('click', function () {
+      var dr = $('#drawer');
+      if (dr && dr.classList.contains('open')) hideDrawer(); else openDrawer();
+    });
+    var bd = $('#drawer-backdrop');
+    if (bd) bd.addEventListener('click', hideDrawer);
+    // v1.18: back-to-top — show once scrolled down, tap to jump to top.
+    var toTop = $('#totop');
+    if (toTop) toTop.addEventListener('click', function () {
+      var main = $('#screen');
+      if (!main) return;
+      // v1.18: smooth scroll; fall back to an instant jump where
+      // scrollTo is not available (jsdom / older WebViews).
+      if (typeof main.scrollTo === 'function') main.scrollTo({ top: 0, behavior: 'smooth' });
+      else main.scrollTop = 0;
+    });
+    var screen = $('#screen');
+    if (screen) screen.addEventListener('scroll', updateToTop, { passive: true });
+    $('#searchbtn').addEventListener('click', function () { App.go('search'); });
+    $('#exit-no').addEventListener('click', App.hideExit);
+    $('#exit-yes').addEventListener('click', function () {
+      App.hideExit();
+      if (window.JM && window.JM.exitApp) { try { window.JM.exitApp(); } catch (e) {} }
+      else toast('Close the app to exit');
+    });
+    window.addEventListener('hashchange', function () { App.render(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        if ($('#drawer') && $('#drawer').classList.contains('open')) { hideDrawer(); return; }
+        if ($('#exitdlg').classList.contains('show')) App.hideExit(); else App.back();
+      }
+    });
+    App.catalog.load().then(function () {
+      App.player = new window.JMPlayer(App.store);
+      App.player.init();
+      // v1.16: apply the stored Acapella filter to the catalog (the
+      // toggle used to be a dead switch) and the admin's per-user locks
+      // for a restored sign-in.
+      App.catalog.acapellaOnly = !!App.store.get('acapellaOnly');
+      if (App.store.get('user')) App.applyUserLocks();
+      // v1.16: push the car library so Android Auto shows real songs
+      // even before anything has played (native shows the queue when
+      // it has one).
+      try {
+        var carSongs = App.catalog.latestReleases(30, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+        App.player._call('setCarLibraryJson', [JSON.stringify(carSongs.map(function (s) { return { videoId: s.videoId, title: s.title, artist: s.artist, album: s.album, duration: s.duration || 0 }; }))]);
+      } catch (e) {}
+      App.player.on(function (ev) {
+        if (ev.type === 'progress') updateProgressUI();
+        else if (ev.type === 'track' || ev.type === 'state' || ev.type === 'mode' || ev.type === 'queue') {
+          if (App.route === 'nowplaying') App.renderNowPlaying(true);
+          App.updateMiniPlayer();
+        } else if (ev.type === 'error') toast(ev.message || 'Could not play this song.');
+        else if (ev.type === 'saveFile') {
+          if (ev.status === 'done') toast('Saved to Downloads: ' + (ev.filename || '') + (ev.videoOnly ? ' (video only, no sound)' : ''));
+          else toast(ev.message || 'Could not save the file.');
+        }
+        else if (ev.type === 'sleep' && ev.done) toast('Sleep timer finished — music paused');
+        // v1.16: offline-download events — the old code had no handler,
+        // so a finished download never showed up anywhere.
+        else if (ev.type === 'download') {
+          if (ev.status === 'done') {
+            App.store.markDownloaded(ev.videoId);
+            toast('Downloaded for offline');
+            if (App.route === 'downloads') App.render();
+          }
+        }
+        // v1.16: new-song search results (see App.checkNewSongs).
+        else if (ev.type === 'searchNewSongs') App.onNewSongsResult(ev);
+      });
+      // Catalog overlay from the backend (admin-added/hidden songs, banner, curated).
+      App.api.overlay().then(function (o) {
+        if (!o || o.error) return;
+        if (o.banner != null) App.store.set('banner', o.banner);
+        if (o.curated) App.store.set('curated', o.curated);
+        if (o.hiddenSongs) Object.keys(o.hiddenSongs).forEach(function (k) { App.store.data.hiddenSongs[k] = true; });
+        if (o.hiddenArtists) Object.keys(o.hiddenArtists).forEach(function (k) { App.store.data.hiddenArtists[k] = true; });
+        if (o.editedLyrics) Object.keys(o.editedLyrics).forEach(function (k) { App.catalog.lyrics[k] = o.editedLyrics[k]; });
+        if (o.addedSongs && o.addedSongs.length) App.catalog.addOverlaySongs(o.addedSongs);
+        if (o.requireLogin != null) App.store.set('requireLogin', !!o.requireLogin);
+        App.store.save();
+        if (App.store.get('requireLogin') && !App.store.get('user')) { App.go('signin'); return; }
+        if (App.route === 'home') App.render();
+      });
+      if (!location.hash) location.hash = '#/home';
+      App.render();
+      document.getElementById('loading').style.display = 'none';
+    }).catch(function (err) {
+      var msg = '<div class="empty">Could not load the music catalog.<br>Check the connection and reopen the app.<br><span style="font-size:13px">' + esc(String(err && err.message || err)) + '</span></div>';
+      var l = document.getElementById('loading');
+      if (l) l.innerHTML = msg; else document.getElementById('screen').innerHTML = msg;
+    });
+  };
+
+  document.addEventListener('DOMContentLoaded', App.boot);
+  if (document.readyState !== 'loading') App.boot();
+})();

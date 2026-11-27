@@ -1,0 +1,460 @@
+/* Jewish Music — Supabase backend API.
+   Table/column names follow the migration (backend/supabase-migration.sql),
+   which is the authority. Auth emails are <username>@jm-users.local.
+   Profiles are created by a DB trigger on signup — never insert one.
+   Sync lives in sync_docs (one data jsonb doc per user_id).
+   Overlay rows: overlay_songs, hidden_songs, hidden_singers (name_norm),
+   lyrics_edits. Curated: curated_playlists (title, items, sort_order, active).
+   App settings: app_settings key/value (banner_text, banner_active,
+   require_login). Activity: activity_log (actor, action, target, detail). */
+(function () {
+  'use strict';
+
+  var EMAIL_DOMAIN = '@jm-users.local';
+
+  function Api(store, catalog) {
+    this.store = store;
+    this.catalog = catalog;
+    this._token = null; // session token captured at signin/signup (before store is set)
+    this._uid = null;   // auth user uuid, from the profiles row
+  }
+  Api.prototype.base = function () { return (window.JM_CONFIG || {}).BACKEND_URL || ''; };
+  Api.prototype.key = function () { return (window.JM_CONFIG || {}).SUPABASE_ANON_KEY || ''; };
+  Api.prototype.connected = function () { return !!this.base() && !!this.key(); };
+
+  Api.prototype._headers = function () {
+    var u = (this.store && this.store.get('user')) || null;
+    var token = (u && u.token) || this._token || this.key();
+    return {
+      'apikey': this.key(),
+      'Authorization': 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=representation'
+    };
+  };
+  Api.prototype._req = function (method, path, body, extraPrefer) {
+    var headers = this._headers();
+    if (extraPrefer) headers.Prefer = 'return=representation,' + extraPrefer;
+    return fetch(this.base() + path, {
+      method: method, headers: headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
+        if (!r.ok) {
+          var msg = (data && (data.message || data.error_description)) || ('HTTP ' + r.status);
+          return { error: msg };
+        }
+        return data;
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+  // POST to the admin Edge Function (privileged actions, service-role key inside).
+  Api.prototype._fn = function (action, body) {
+    var b = body || {};
+    b.action = action;
+    return this._req('POST', '/functions/v1/admin-api', b);
+  };
+  // Best-effort activity log (server ignores failures; never blocks the UI).
+  Api.prototype._log = function (action, target, detail) {
+    var u = (this.store && this.store.get('user')) || null;
+    if (!u || !u.token) return Promise.resolve();
+    this._req('POST', '/rest/v1/rpc/log_activity', {
+      p_action: action, p_target: target || '', p_detail: detail || ''
+    }).then(function () {});
+    return Promise.resolve();
+  };
+  // Resolve the signed-in user's uuid (profiles.id). Cached on the instance.
+  Api.prototype._getUid = function () {
+    var self = this;
+    if (self._uid) return Promise.resolve(self._uid);
+    var u = (self.store && self.store.get('user')) || null;
+    if (!u) return Promise.resolve(null);
+    return self._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u.username) + '&select=id')
+      .then(function (rows) {
+        if (rows && rows.length && rows[0].id) { self._uid = rows[0].id; return self._uid; }
+        return null;
+      });
+  };
+
+  Api.prototype._deviceId = function () {
+    var d = this.store.get('deviceId');
+    if (!d) {
+      d = 'dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      this.store.set('deviceId', d);
+    }
+    return d;
+  };
+
+  /* ---------- auth ---------- */
+
+  Api.prototype.signup = function (u, p) {
+    var self = this;
+    if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
+    return fetch(self.base() + '/auth/v1/signup', {
+      method: 'POST',
+      headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: u + EMAIL_DOMAIN, password: p })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Sign-up failed' };
+        var token = j.access_token || (j.session && j.session.access_token);
+        if (token) self._token = token;
+        // The profile row is created by a DB trigger — never insert one here.
+        return { token: token, user: { username: u, isAdmin: false } };
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+
+  Api.prototype.signin = function (u, p) {
+    var self = this;
+    if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
+    return fetch(self.base() + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: u + EMAIL_DOMAIN, password: p })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Wrong username or password' };
+        var token = j.access_token || (j.session && j.session.access_token);
+        if (!token) return { error: 'Sign-in failed (no session)' };
+        self._token = token;
+        // Load the profile row (role / disabled / locks / max_devices).
+        return self._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u) +
+          '&select=id,username,role,disabled,max_devices,locks').then(function (rows) {
+          if (rows && rows.error) return { error: rows.error };
+          var prof = (rows && rows[0]) || null;
+          if (!prof) return { error: 'Account not found. Ask the admin.' };
+          if (prof.disabled) return { error: 'This account is disabled. Ask the admin.' };
+          self._uid = prof.id;
+          var locks = prof.locks || {};
+          var user = {
+            username: prof.username, isAdmin: prof.role === 'admin',
+            locks: { videos: !!locks.videos, womenVoices: !!locks.women, downloads: !!locks.downloads },
+            maxDevices: prof.max_devices || 0, id: prof.id
+          };
+          // Register this device (enforces max_devices) and log the sign-in.
+          return self._req('POST', '/rest/v1/rpc/register_device', {
+            p_device_id: self._deviceId(),
+            p_device_label: 'Android',
+            p_user_agent: (navigator && navigator.userAgent) || ''
+          }).then(function (reg) {
+            if (reg && reg.ok === false && reg.reason === 'max_devices_reached') {
+              return { error: 'Too many devices signed in for this account (max ' + (reg.max_devices || prof.max_devices || '?') + '). Ask the admin.' };
+            }
+            self._log('signin', u, 'Signed in.');
+            return { token: token, user: user };
+          });
+        });
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+
+  Api.prototype.signout = function () {
+    var self = this;
+    var u = (this.store && this.store.get('user')) || null;
+    var did = this.store.get('deviceId');
+    var done = Promise.resolve();
+    if (u && u.token && self._uid && did) {
+      done = self._req('DELETE', '/rest/v1/devices?user_id=eq.' + encodeURIComponent(self._uid) +
+        '&device_id=eq.' + encodeURIComponent(did));
+    }
+    if (u && u.token) {
+      done = done.then(function () {
+        return fetch(self.base() + '/auth/v1/logout', {
+          method: 'POST',
+          headers: { 'apikey': self.key(), 'Authorization': 'Bearer ' + u.token }
+        }).catch(function () {});
+      });
+    }
+    self._token = null; self._uid = null;
+    return done.then(function () { return { ok: true }; });
+  };
+
+  /* ---------- sync ---------- */
+
+  Api.prototype.syncGet = function () {
+    var self = this;
+    return self._getUid().then(function (uid) {
+      if (!uid) return {};
+      return self._req('GET', '/rest/v1/sync_docs?user_id=eq.' + encodeURIComponent(uid) + '&select=data')
+        .then(function (rows) {
+          if (!rows || rows.error || !rows.length) return {};
+          return rows[0].data || {};
+        });
+    });
+  };
+
+  Api.prototype.syncPush = function () {
+    var self = this;
+    var s = self.store.data;
+    return self._getUid().then(function (uid) {
+      if (!uid) return { error: 'Not signed in' };
+      var doc = {
+        playlists: s.playlists || [], favorites: s.favorites || {},
+        settings: {
+          voiceFilter: s.voiceFilter, blockVideos: s.blockVideos,
+          eqPreset: s.eqPreset
+        }
+      };
+      return self._req('POST', '/rest/v1/sync_docs?on_conflict=user_id',
+        { user_id: uid, data: doc }, 'resolution=merge-duplicates');
+    });
+  };
+
+  /* ---------- overlay (admin content pushed to every device) ---------- */
+
+  Api.prototype.overlay = function () {
+    var self = this;
+    if (!self.connected()) return Promise.resolve(null);
+    return Promise.all([
+      self._req('GET', '/rest/v1/overlay_songs?select=video_id,title,singer,album,kind&order=created_at'),
+      self._req('GET', '/rest/v1/hidden_songs?select=video_id'),
+      self._req('GET', '/rest/v1/hidden_singers?select=name_norm,name'),
+      self._req('GET', '/rest/v1/lyrics_edits?select=video_id,lyrics'),
+      self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order'),
+      self._req('GET', '/rest/v1/app_settings?key=in.(banner_text,banner_active,require_login)&select=key,value')
+    ]).then(function (res) {
+      // A failed request comes back as {error:...} — treat it as an empty list.
+      function arr(x) { return Array.isArray(x) ? x : []; }
+      var songs = arr(res[0]), hs = arr(res[1]), ha = arr(res[2]),
+        le = arr(res[3]), cur = arr(res[4]), st = arr(res[5]);
+      var hiddenSongs = {}, hiddenArtists = {}, editedLyrics = {};
+      hs.forEach(function (r) { if (r.video_id) hiddenSongs[r.video_id] = true; });
+      ha.forEach(function (r) { if (r.name_norm) hiddenArtists[r.name_norm] = true; });
+      le.forEach(function (r) { if (r.video_id) editedLyrics[r.video_id] = r.lyrics; });
+      var settings = {};
+      st.forEach(function (r) { settings[r.key] = r.value; });
+      return {
+        hiddenSongs: hiddenSongs, hiddenArtists: hiddenArtists, editedLyrics: editedLyrics,
+        banner: settings.banner_active === 'true' ? (settings.banner_text || '') : '',
+        requireLogin: settings.require_login === 'true',
+        addedSongs: (songs || []).map(function (r) {
+          return { videoId: r.video_id, title: r.title, singer: r.singer, album: r.album || '', kind: r.kind || 'song' };
+        }),
+        curated: (cur || []).map(function (r) {
+          return {
+            id: r.id, name: r.title,
+            songs: (r.items || []).map(function (it) { return (it && it.videoId) || it; }).filter(Boolean)
+          };
+        })
+      };
+    });
+  };
+
+  /* ---------- admin ---------- */
+
+  Api.prototype.adminUsers = function () {
+    var self = this;
+    return self._req('GET', '/rest/v1/profiles?select=id,username,role,disabled,max_devices,locks&order=username')
+      .then(function (rows) {
+        // v1.18: a failed fetch returns null (not []), so the caller can
+        // tell "could not load" apart from "there really are no users" —
+        // a failed fetch must never clobber the list already on screen.
+        if (!rows || rows.error) return null;
+        return rows.map(function (r) {
+          var locks = r.locks || {};
+          return {
+            id: r.id, username: r.username, isAdmin: r.role === 'admin',
+            disabled: !!r.disabled, maxDevices: r.max_devices || 0,
+            locks: { videos: !!locks.videos, womenVoices: !!locks.women, downloads: !!locks.downloads }
+          };
+        });
+      });
+  };
+
+  Api.prototype.adminCreateUser = function (u, p) {
+    var self = this;
+    return self._fn('create_user', { username: u, password: p, role: 'user' })
+      .then(function (r) {
+        if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not create the account' };
+        return { ok: true };
+      });
+  };
+
+  // app.js passes a username; the Edge Function needs the user_id.
+  Api.prototype._userIdByName = function (u) {
+    return this._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u) + '&select=id')
+      .then(function (rows) { return (rows && rows[0] && rows[0].id) || null; });
+  };
+
+  Api.prototype.adminResetPassword = function (u, p) {
+    var self = this;
+    return self._userIdByName(u).then(function (id) {
+      if (!id) return { error: 'User not found' };
+      return self._fn('reset_password', { user_id: id, password: p }).then(function (r) {
+        if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not reset the password' };
+        return { ok: true };
+      });
+    });
+  };
+
+  Api.prototype.adminForceSignout = function (u) {
+    var self = this;
+    return self._userIdByName(u).then(function (id) {
+      if (!id) return { error: 'User not found' };
+      return self._fn('force_signout', { user_id: id }).then(function (r) {
+        if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not sign the user out' };
+        return { ok: true };
+      });
+    });
+  };
+
+  // locks uses the app shape {videos, womenVoices, downloads}; DB key is "women".
+  Api.prototype.adminLocks = function (u, locks) {
+    var self = this;
+    var dbLocks = { videos: !!locks.videos, women: !!locks.womenVoices, downloads: !!locks.downloads };
+    return self._req('PATCH', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u), { locks: dbLocks })
+      .then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log('lock_change', u, 'Locks: videos ' + (dbLocks.videos ? 'blocked' : 'allowed') +
+          ', women’s voices ' + (dbLocks.women ? 'blocked' : 'allowed') +
+          ', downloads ' + (dbLocks.downloads ? 'blocked' : 'allowed') + '.');
+        return { ok: true };
+      });
+  };
+
+  Api.prototype.adminMaxDevices = function (u, n) {
+    var self = this;
+    return self._req('PATCH', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u),
+      { max_devices: Math.max(0, parseInt(n, 10) || 0) }).then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log('max_devices_change', u, 'Max devices set to ' + n + '.');
+        return { ok: true };
+      });
+  };
+
+  Api.prototype.adminSettings = function () {
+    return this._req('GET', '/rest/v1/app_settings?select=key,value').then(function (rows) {
+      var o = {};
+      if (rows && !rows.error) rows.forEach(function (r) { o[r.key] = r.value; });
+      return o;
+    });
+  };
+
+  Api.prototype.adminSaveSettings = function (o) {
+    var self = this;
+    var rows = Object.keys(o).map(function (k) { return { key: k, value: String(o[k]) }; });
+    var saves = rows.map(function (row) {
+      return self._req('POST', '/rest/v1/app_settings?on_conflict=key', row, 'resolution=merge-duplicates');
+    });
+    return Promise.all(saves).then(function (res) {
+      for (var i = 0; i < res.length; i++) if (res[i] && res[i].error) return { error: res[i].error };
+      if (o.require_login !== undefined) self._log('require_login_change', '', 'Require login ' + (o.require_login === 'true' ? 'ON' : 'OFF') + '.');
+      return { ok: true };
+    });
+  };
+
+  Api.prototype.adminAddSong = function (o) {
+    var self = this;
+    var m = (o.youtubeUrl || '').match(/[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/);
+    var vid = m ? (m[1] || m[2]) : '';
+    if (!vid) return Promise.resolve({ error: 'Could not read a video ID from that link' });
+    return self._req('POST', '/rest/v1/overlay_songs', {
+      video_id: vid, title: o.title || 'Untitled', singer: o.artist || '',
+      album: o.album || '', kind: 'song'
+    }).then(function (r) {
+      if (r && r.error) return { error: r.error };
+      self._log('song_add', o.title || vid, 'Added "' + (o.title || vid) + '" by ' + (o.artist || '') + '.');
+      return { ok: true };
+    });
+  };
+
+  Api.prototype.adminHideSong = function (id, hidden) {
+    var self = this;
+    var req = hidden
+      ? self._req('POST', '/rest/v1/hidden_songs', { video_id: id })
+      : self._req('DELETE', '/rest/v1/hidden_songs?video_id=eq.' + encodeURIComponent(id));
+    return req.then(function (r) {
+      if (r && r.error) return { error: r.error };
+      self._log(hidden ? 'song_hide' : 'song_unhide', id, (hidden ? 'Hid' : 'Unhid') + ' song ' + id + '.');
+      return { ok: true };
+    });
+  };
+
+  // input is a singer NAME (backend keys by lower-cased name).
+  Api.prototype.adminHideArtist = function (name, hidden) {
+    var self = this;
+    var norm = String(name || '').trim().toLowerCase();
+    if (!norm) return Promise.resolve({ error: 'Enter a singer name' });
+    var req = hidden
+      ? self._req('POST', '/rest/v1/hidden_singers', { name_norm: norm, name: String(name).trim() })
+      : self._req('DELETE', '/rest/v1/hidden_singers?name_norm=eq.' + encodeURIComponent(norm));
+    return req.then(function (r) {
+      if (r && r.error) return { error: r.error };
+      self._log(hidden ? 'singer_hide' : 'singer_unhide', name, (hidden ? 'Hid' : 'Unhid') + ' singer ' + name + '.');
+      return { ok: true };
+    });
+  };
+
+  Api.prototype.adminSaveLyrics = function (videoId, lyrics) {
+    var self = this;
+    return self._req('POST', '/rest/v1/lyrics_edits?on_conflict=video_id',
+      { video_id: videoId, lyrics: lyrics }, 'resolution=merge-duplicates').then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log('lyrics_edit', videoId, 'Saved lyrics for ' + videoId + '.');
+        return { ok: true };
+      });
+  };
+
+  Api.prototype.adminCurated = function () {
+    var self = this;
+    return self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order')
+      .then(function (rows) {
+        if (!rows || rows.error) return [];
+        return rows.map(function (r) {
+          return {
+            id: r.id, name: r.title,
+            songs: (r.items || []).map(function (it) { return (it && it.videoId) || it; }).filter(Boolean)
+          };
+        });
+      });
+  };
+
+  Api.prototype.adminSaveCurated = function (o) {
+    var self = this;
+    var items = (o.songs || []).map(function (id) { return { videoId: id }; });
+    return self._req('POST', '/rest/v1/curated_playlists',
+      { title: o.name || 'New playlist', items: items, sort_order: 0, active: true })
+      .then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log('curated_create', o.name || '', 'Created curated playlist "' + (o.name || '') + '" (' + items.length + ' songs).');
+        return { ok: true };
+      });
+  };
+
+  Api.prototype.adminBanner = function (text) {
+    var self = this;
+    var t = String(text || '').trim();
+    var saves = [
+      self._req('POST', '/rest/v1/app_settings?on_conflict=key',
+        { key: 'banner_text', value: t }, 'resolution=merge-duplicates'),
+      self._req('POST', '/rest/v1/app_settings?on_conflict=key',
+        { key: 'banner_active', value: t ? 'true' : 'false' }, 'resolution=merge-duplicates')
+    ];
+    return Promise.all(saves).then(function (res) {
+      for (var i = 0; i < res.length; i++) if (res[i] && res[i].error) return { error: res[i].error };
+      self._log(t ? 'banner_update' : 'banner_clear', '', t ? 'Banner set: "' + t + '"' : 'Banner cleared.');
+      return { ok: true };
+    });
+  };
+
+  Api.prototype.adminActivity = function (filter, q) {
+    var self = this;
+    var path = '/rest/v1/activity_log?select=actor,action,target,detail,created_at&order=created_at.desc&limit=200';
+    if (filter) path += '&action=eq.' + encodeURIComponent(filter);
+    if (q) {
+      var s = '*' + q.replace(/[*%,]/g, '') + '*';
+      path += '&or=(actor.ilike.' + encodeURIComponent(s) + ',target.ilike.' + encodeURIComponent(s) + ',detail.ilike.' + encodeURIComponent(s) + ')';
+    }
+    return self._req('GET', path).then(function (rows) {
+      if (!rows || rows.error) return [];
+      return rows.map(function (r) {
+        return { action: r.action, username: r.actor, detail: r.detail, at: r.created_at, target: r.target };
+      });
+    });
+  };
+
+  window.JMAPI = Api;
+})();

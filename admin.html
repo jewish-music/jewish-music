@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171210">
+<title>JM Admin</title>
+<link rel="manifest" href="manifest-admin.json">
+<link rel="icon" href="icons/icon-512.png" type="image/png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <button class="backbtn" id="backbtn" aria-label="Back"><svg viewBox="0 0 24 24"><line x1="20" y1="12" x2="4" y2="12"/><polyline points="11 6 5 12 11 18"/></svg></button>
+    <h1 id="title">Home</h1>
+    <button class="hbtn" id="searchbtn" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>
+    <button class="hbtn" id="menubtn" aria-label="Menu"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+  </header>
+
+  <main id="screen">
+    <div id="loading" class="empty" style="padding-top:80px"><div class="big">♪</div>Loading 23,309 songs…</div>
+  </main>
+
+  <!-- Floating pill mini-player -->
+  <div id="minipill" class="hidden" role="button" aria-label="Now playing">
+    <span class="ringwrap">
+      <svg width="52" height="52" viewBox="0 0 52 52">
+        <circle cx="26" cy="26" r="24" fill="none" stroke="#4a3a34" stroke-width="3"/>
+        <circle id="mp-ring" cx="26" cy="26" r="24" fill="none" stroke="#f3b7c4" stroke-width="3" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
+      </svg>
+      <img id="mp-cover" src="" alt="">
+    </span>
+    <span class="mid"><span class="t" id="mp-title" style="display:block"></span><span class="s" id="mp-artist" style="display:block"></span></span>
+    <button class="rbtn" id="mp-person" aria-label="Singer">👤</button>
+    <button class="rbtn" id="mp-heart" aria-label="Favorite"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+  </div>
+
+  <!-- Side drawer (v1.18): the bottom nav bar is gone — everything lives here -->
+  <div id="drawer-backdrop"></div>
+  <div id="drawer" aria-label="Menu">
+    <div class="drawer-acct" data-nav="account">
+      <span class="d-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+      <span class="d-mid"><span class="d-t">Account</span><span class="d-s" id="drawer-acct-sub">Not signed in</span></span>
+    </div>
+    <button class="drawer-item" data-nav="home"><span class="d-ic"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span><span>Home</span></button>
+    <button class="drawer-item" data-nav="list/singers"><span class="d-ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5 1.5 0 2.9.4 4 1.2"/><path d="M16 4v9.5"/><circle cx="14" cy="16.5" r="2.5"/></svg></span><span>Artists</span></button>
+    <button class="drawer-item" data-nav="search"><span class="d-ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><span>Search</span></button>
+    <button class="drawer-item" data-nav="library"><span class="d-ic"><svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h13"/></svg></span><span>Library</span></button>
+    <button class="drawer-item" data-nav="settings"><span class="d-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></span><span>Settings</span></button>
+  </div>
+
+  <!-- Back-to-top (v1.18): appears once you scroll down on any long list -->
+  <button id="totop" aria-label="Back to top"><svg viewBox="0 0 24 24"><line x1="12" y1="20" x2="12" y2="4"/><polyline points="6 11 12 5 18 11"/></svg></button>
+
+  <div id="exitdlg"><div class="box"><h3>Do you want to exit?</h3><p>You are on the Home screen. Exit Jewish Music?</p>
+    <div class="row"><button class="btn ghost" id="exit-no">Stay</button><button class="btn" id="exit-yes">Exit</button></div></div></div>
+</div>
+
+<div id="yt-holder" aria-hidden="true"></div>
+
+<script src="js/config.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/store.js"></script>
+<script src="js/api.js"></script>
+<script src="js/lyrics.js"></script>
+<script src="js/player-web.js"></script>
+<script src="js/player.js"></script>
+<script src="js/app.js"></script>
+<script>window.addEventListener("DOMContentLoaded",function(){if(!location.hash)location.hash="#/admin";});</script>
+</body>
+</html>

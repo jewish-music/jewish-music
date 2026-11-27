@@ -1,0 +1,23 @@
+{
+  "background_color": "#171210",
+  "description": "Jewish Music \u2014 23,309 songs, albums, videos, lyrics, playlists and mixes.",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "name": "Jewish Music",
+  "short_name": "Jewish Music",
+  "start_url": "index.html",
+  "theme_color": "#171210"
+}

@@ -1,0 +1,282 @@
+/* Jewish Music — catalog. Loads bundled music.json + women.json + lyrics.json,
+   builds indexes, albums, search. Pure data logic (no DOM), so it can be
+   unit-tested in node.
+   Song record: [videoId, title, durationSec, searchText, "", albumOrTitle, year]
+   Album rule (verified): field[5] is the ALBUM name. field[5]==title (or empty)
+   => single. Otherwise the song belongs to that album. */
+(function () {
+  'use strict';
+  var DATA_PATHS = ['data/', '../data/', '/data/'];
+
+  function fetchJSON(rel) {
+    // In the Android app, read bundled data through the native bridge first:
+    // fetch() from a file:///android_asset/ page to a file:// URL does NOT
+    // work reliably in WebView — even with setAllowFileAccessFromFileURLs
+    // and setAllowUniversalAccessFromFileURLs the catalog still failed with
+    // "Failed to fetch" on the phone (v1.4/v1.5/v1.6). The bridge reads the
+    // same file straight from assets/www/data/. If the bridge is absent
+    // (web apps, tests) or returns nothing, fall through to the fetch chain
+    // below, which is what the web apps use over http(s).
+    try {
+      if (typeof window !== 'undefined' && window.JM &&
+          typeof window.JM.getAssetText === 'function') {
+        var text = window.JM.getAssetText('data/' + rel);
+        if (text) return Promise.resolve(JSON.parse(text));
+      }
+    } catch (e) { /* fall through to fetch */ }
+    // Try each base in order; first success wins.
+    var chain = Promise.reject();
+    DATA_PATHS.forEach(function (base) {
+      chain = chain.catch(function () {
+        return fetch(base + rel).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.json();
+        });
+      });
+    });
+    return chain;
+  }
+
+  function songObj(artist, s) {
+    return {
+      id: s[0], videoId: s[0], title: s[1], duration: s[2] || 0,
+      search: s[3] || '', album: (s[5] && s[5] !== s[1]) ? s[5] : '',
+      isSingle: !(s[5] && s[5] !== s[1]),
+      year: s[6] || 0, artistId: artist.id, artist: artist.n,
+      artistHebrew: artist.h || '', sex: artist.sex || 'm',
+      thumb: 'https://i.ytimg.com/vi/' + s[0] + '/hqdefault.jpg'
+    };
+  }
+
+  // --- genres (v1.15) ---
+  // The Home screen shows 8 genre chips, but the catalog's artist `g`
+  // field holds style labels (Hasidic / American / Israeli / Choirs ...)
+  // that match NONE of those chips — so every genre was empty ("No songs
+  // in this genre yet"). Every artist is mapped to one of the 8 chips at
+  // load time (the data files are NOT edited): the chip itself when `g`
+  // already is one, else name/album/song keywords, else the `g` style,
+  // else Nigunim (the most common genre) so NO genre is ever empty.
+  var GENRE_CHIPS = ['Chasunah', 'Nigunim', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids'];
+  function genreFromText(t) {
+    t = (t || '').toLowerCase();
+    if (/\b(kids|children)\b/.test(t)) return 'Kids';
+    if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
+    if (/\b(acapella|acappella|a cappella|vocal)\b/.test(t)) return 'Acapella';
+    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
+    if (/\byiddish\b/.test(t)) return 'Yiddish';
+    if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
+    if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
+    if (/\b(nigun|niggun|nigunim)\b/.test(t)) return 'Nigunim';
+    return null;
+  }
+  function assignGenre(a) {
+    if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
+    var hay = (a.n || '') + ' ' + (a.h || '');
+    (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
+    var g = genreFromText(hay);
+    if (g) return g;
+    if (a.g === 'Choirs') return 'Acapella';
+    if (a.g === 'Bands') return 'Chasunah';
+    if (a.g === 'Sephardi') return 'Israeli';
+    return 'Nigunim';
+  }
+
+  function Catalog() {
+    this.artists = [];       // all artists (men + women), sorted by name
+    this.byId = {};
+    this.songs = [];         // flat song list
+    this.lyrics = {};        // videoId -> plain text
+    this.albums = [];        // {key, artistId, artist, name, year, songs[], cover}
+    this.albumsByArtist = {};
+    this.loaded = false;
+  }
+
+  Catalog.prototype.load = function () {
+    var self = this;
+    return Promise.all([
+      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('lyrics.json')
+    ]).then(function (res) {
+      var men = res[0], women = res[1];
+      self.lyrics = res[2] || {};
+      self.artists = (men.artists || []).concat(women.artists || []);
+      self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
+      self.artists.forEach(function (a) {
+        self.byId[a.id] = a;
+        a.g = assignGenre(a); // v1.15: every artist gets one of the 8 Home genre chips
+        (a.songs || []).forEach(function (s) { self.songs.push(songObj(a, s)); });
+      });
+      self._buildAlbums();
+      self.loaded = true;
+      return self;
+    });
+  };
+
+  Catalog.prototype._buildAlbums = function () {
+    var map = {}, self = this;
+    this.songs.forEach(function (s) {
+      if (s.isSingle) return;
+      var key = s.artistId + '::' + s.album;
+      if (!map[key]) {
+        var a = self.byId[s.artistId];
+        map[key] = { key: key, artistId: s.artistId, artist: s.artist,
+          artistThumb: a ? a.thumb : '', name: s.album, year: 0, songs: [], cover: '' };
+      }
+      var al = map[key];
+      al.songs.push(s);
+      if (s.year && (!al.year || s.year > al.year)) al.year = s.year;
+    });
+    this.albums = Object.keys(map).map(function (k) { return map[k]; });
+    this.albums.forEach(function (al) {
+      al.songs.sort(function (a, b) { return (a.title || '').localeCompare(b.title || ''); });
+      al.cover = al.songs[0] ? al.songs[0].thumb : (al.artistThumb || '');
+      al.count = al.songs.length;
+    });
+    // Newest first (by year, then name).
+    this.albums.sort(function (a, b) { return (b.year - a.year) || a.name.localeCompare(b.name); });
+    this.albumsByArtist = {};
+    this.albums.forEach(function (al) {
+      (self.albumsByArtist[al.artistId] = self.albumsByArtist[al.artistId] || []).push(al);
+    });
+  };
+
+  Catalog.prototype.artistAlbums = function (artistId) {
+    var self = this;
+    return (this.albumsByArtist[artistId] || []).filter(function (al) {
+      return al.songs.some(function (s) { return self._passesAcapella(s); });
+    });
+  };
+  // Albums with at least one visible song (acapella filter applies).
+  Catalog.prototype.visibleAlbums = function () {
+    var self = this;
+    return this.albums.filter(function (al) {
+      return al.songs.some(function (s) { return self._passesAcapella(s); });
+    });
+  };
+  Catalog.prototype.artistSingles = function (artistId) {
+    return this.songs.filter(function (s) {
+      return s.artistId === artistId && s.isSingle && this._passesAcapella(s);
+    }, this);
+  };
+  Catalog.prototype.artistSongs = function (artistId) {
+    return this.songs.filter(function (s) {
+      return s.artistId === artistId && this._passesAcapella(s);
+    }, this);
+  };
+  // v1.16: Sefira "Acapella Only" — when on, only songs whose artist's
+  // genre chip is Acapella pass. The flag is set from the store
+  // (app.js applySetting / boot); it used to be a dead switch — the
+  // toggle was stored but nothing filtered on it.
+  Catalog.prototype.acapellaOnly = false;
+  Catalog.prototype._passesAcapella = function (s) {
+    if (!this.acapellaOnly) return true;
+    return ((this.byId[s.artistId] || {}).g || '') === 'Acapella';
+  };
+  Catalog.prototype.songById = function (videoId) {
+    for (var i = 0; i < this.songs.length; i++) if (this.songs[i].videoId === videoId) return this.songs[i];
+    return null;
+  };
+  // Women's-voices filter: women.json holds 68 'f' artists and 10 'mixed'
+  // artists (duets / mixed groups — they DO contain women's voices), so the
+  // filter hides both when it is on. Flagged in NOTES.md as a decision to confirm.
+  function hasWomensVoice(sex) { return sex === 'f' || sex === 'mixed'; }
+  // hiddenSingers: map of lower-cased singer names the admin hid globally.
+  // A duet / group name ("Chaya Kogan & Ishay Ribo") is hidden when ANY of
+  // its singers is hidden — otherwise the hidden singer's voice still plays.
+  function isHiddenSinger(name, hiddenSingers) {
+    if (!hiddenSingers || !name) return false;
+    var full = String(name).toLowerCase();
+    if (hiddenSingers[full]) return true;
+    var parts = full.split(/\s*&\s*|\s+and\s+|,\s*/);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] && hiddenSingers[parts[i].trim()]) return true;
+    }
+    return false;
+  }
+  Catalog.prototype.visibleArtists = function (voiceFilter, hiddenSingers) {
+    // voiceFilter: 'all' | 'hide-women' (women's voices filter ON hides women)
+    var self = this;
+    return this.artists.filter(function (a) {
+      if (voiceFilter === 'hide-women' && hasWomensVoice(a.sex)) return false;
+      if (isHiddenSinger(a.n, hiddenSingers)) return false;
+      if (self.acapellaOnly && (a.g || '') !== 'Acapella') return false;
+      return true;
+    });
+  };
+  Catalog.prototype.visibleSongs = function (voiceFilter, hiddenIds, hiddenSingers) {
+    var self = this;
+    return this.songs.filter(function (s) {
+      if (voiceFilter === 'hide-women' && hasWomensVoice(s.sex)) return false;
+      if (hiddenIds && hiddenIds[s.videoId]) return false;
+      if (isHiddenSinger(s.artist, hiddenSingers)) return false;
+      if (!self._passesAcapella(s)) return false;
+      return true;
+    });
+  };
+  Catalog.prototype.latestReleases = function (n, voiceFilter, hiddenIds, hiddenSingers) {
+    var list = this.visibleSongs(voiceFilter, hiddenIds, hiddenSingers).filter(function (s) { return s.year >= 2024; });
+    list.sort(function (a, b) { return (b.year - a.year) || (a.artist + a.title).localeCompare(b.artist + b.title); });
+    return list.slice(0, n || 30);
+  };
+  Catalog.prototype.search = function (q, voiceFilter, hiddenIds, hiddenSingers) {
+    q = (q || '').trim().toLowerCase();
+    if (!q) return [];
+    var out = [];
+    var self = this;
+    this.songs.forEach(function (s) {
+      if (voiceFilter === 'hide-women' && hasWomensVoice(s.sex)) return;
+      if (hiddenIds && hiddenIds[s.videoId]) return;
+      if (isHiddenSinger(s.artist, hiddenSingers)) return;
+      if (!self._passesAcapella(s)) return;
+      var hay = (s.title + ' ' + s.search + ' ' + s.artist + ' ' + s.artistHebrew + ' ' + s.album).toLowerCase();
+      if (hay.indexOf(q) !== -1) out.push(s);
+    });
+    // Title matches first, then artist, then album.
+    out.sort(function (a, b) {
+      var as = a.title.toLowerCase().indexOf(q) === 0 ? 0 : (a.title.toLowerCase().indexOf(q) !== -1 ? 1 : 2);
+      var bs = b.title.toLowerCase().indexOf(q) === 0 ? 0 : (b.title.toLowerCase().indexOf(q) !== -1 ? 1 : 2);
+      return as - bs;
+    });
+    return out.slice(0, 100);
+  };
+  // Merge admin-added songs (from the backend overlay) into the catalog.
+  // Rows: {videoId, title, singer, album, kind}. The singer is resolved to an
+  // existing artist by name when possible; otherwise a synthetic artist entry
+  // is created so the singer page and albums work for it too.
+  Catalog.prototype.addOverlaySongs = function (rows) {
+    var self = this, added = 0;
+    (rows || []).forEach(function (r) {
+      if (!r || !r.videoId || self.songById(r.videoId)) return;
+      var singer = (r.singer || '').trim() || 'Unknown singer';
+      var artist = null;
+      self.artists.forEach(function (a) {
+        if (!artist && (a.n || '').toLowerCase() === singer.toLowerCase()) artist = a;
+      });
+      if (!artist) {
+        artist = {
+          id: 'ov_' + singer.toLowerCase().replace(/[^a-z0-9]+/g, ''),
+          n: singer, h: '', g: '', sex: 'm',
+          thumb: 'https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg',
+          alt: singer, av: r.videoId, songs: []
+        };
+        artist.g = assignGenre(artist);
+        self.artists.push(artist);
+        self.byId[artist.id] = artist;
+        self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
+      }
+      var album = r.album || '';
+      self.songs.push({
+        id: r.videoId, videoId: r.videoId, title: r.title || 'Untitled', duration: 0,
+        search: '', album: album, isSingle: !album, year: 0,
+        artistId: artist.id, artist: artist.n, artistHebrew: artist.h || '',
+        sex: artist.sex || 'm',
+        thumb: 'https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg',
+        kind: r.kind || 'song'
+      });
+      added++;
+    });
+    if (added) self._buildAlbums();
+    return added;
+  };
+
+  window.JMCatalog = Catalog;
+})();

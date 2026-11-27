@@ -1,0 +1,239 @@
+/* Jewish Music — lyrics.
+   Word-by-word highlighting ONLY when synced timing exists (lrclib.net LRC).
+   Bundled lyrics.json is plain text (NO timing) -> plain display, never faked.
+   LRC format: [mm:ss.xx] line text, optionally with per-word <mm:ss.xx> tags
+   (enhanced LRC). Word highlight only when word tags are present. */
+(function () {
+  'use strict';
+
+  function parseLRC(text) {
+    var lines = [], words = [];
+    var hasWordTiming = false;
+    (text || '').split('\n').forEach(function (raw) {
+      var m = raw.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);
+      if (!m) return;
+      var t = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+      var body = m[3] || '';
+      // Word tags: <mm:ss.xx>word
+      var wtags = body.match(/<\d+:\d+(?:\.\d+)?>/g);
+      if (wtags && wtags.length > 1) {
+        hasWordTiming = true;
+        var parts = body.split(/(<\d+:\d+(?:\.\d+)?>)/g).filter(Boolean);
+        var cur = null;
+        parts.forEach(function (p) {
+          var wm = p.match(/^<(\d+):(\d+(?:\.\d+)?)>$/);
+          if (wm) cur = { t: parseInt(wm[1], 10) * 60 + parseFloat(wm[2]), text: '' };
+          else if (cur) { cur.text += p; words.push(cur); cur = null; }
+        });
+      }
+      lines.push({ t: t, text: body.replace(/<\d+:\d+(?:\.\d+)?>/g, '').trim() });
+    });
+    lines = lines.filter(function (l) { return l.text; });
+    lines.sort(function (a, b) { return a.t - b.t; });
+    words.sort(function (a, b) { return a.t - b.t; });
+    return { lines: lines, words: hasWordTiming ? words : [], synced: lines.length > 0 };
+  }
+
+  function lrcBase() {
+    return (window.JM_CONFIG && window.JM_CONFIG.LRC_API) || 'https://lrclib.net/api/get';
+  }
+
+  // Raw /api/get response (syncedLyrics and/or plainLyrics, or an error).
+  function fetchGet(artist, title) {
+    var url = lrcBase() + '?artist_name=' + encodeURIComponent(artist || '') + '&track_name=' + encodeURIComponent(title || '');
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('no lyrics');
+      return r.json();
+    });
+  }
+
+  // Loose search: /api/search on the same host as LRC_API ('/get' -> '/search').
+  // Returns the array of results (each may carry syncedLyrics / plainLyrics).
+  function fetchSearch(artist, title) {
+    var searchBase = lrcBase().replace(/\/get$/, '/search');
+    var url = searchBase + '?artist_name=' + encodeURIComponent(artist || '') + '&track_name=' + encodeURIComponent(title || '');
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('no lyrics');
+      return r.json();
+    }).then(function (d) {
+      if (!Array.isArray(d)) throw new Error('no lyrics');
+      return d;
+    });
+  }
+
+  // Parse an LRC text; returns the parsed object, or null when it has no lines.
+  function trySyncedText(syncedText) {
+    if (!syncedText) return null;
+    var parsed = parseLRC(syncedText);
+    return parsed.synced ? parsed : null;
+  }
+
+  function fetchSynced(artist, title) {
+    return fetchGet(artist, title).then(function (d) {
+      if (!d || !d.syncedLyrics) throw new Error('no synced lyrics');
+      var parsed = parseLRC(d.syncedLyrics);
+      if (!parsed.synced) throw new Error('no synced lyrics');
+      return parsed;
+    });
+  }
+
+  // jyrics.com fallback (v1.11): LAST resort before 'none'. Plain HTML fetch
+  // + parse — the WordPress REST API does not find these lyrics (they are a
+  // custom "lyrics" post type, not searchable via wp-json), so no API.
+  // music-table.com is NOT used (HTTP 403, bot protection, no public API).
+  // Returns the plain text, or null. Every step is guarded so a jyrics
+  // failure silently falls through to 'none' (never a crash or error toast).
+  // Note: on Android the page is file:// with AllowUniversalAccessFromFileURLs
+  // already set, so the cross-origin fetch works. On the web app (https
+  // origin) jyrics likely sends no CORS headers, so the fetch may fail
+  // there and fall through to 'none' — acceptable, do not work around it.
+  function parseHTMLDoc(html) {
+    if (typeof DOMParser !== 'undefined') {
+      try { return new DOMParser().parseFromString(html, 'text/html'); } catch (e) { return null; }
+    }
+    return null; // no DOMParser (node tests): use the regex fallback below
+  }
+
+  // Regex fallback for environments without DOMParser (node tests only).
+  // The real WebView/browser path always uses DOMParser above.
+  function regexLyricLinks(html) {
+    var out = [];
+    var re = /<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    while ((m = re.exec(html)) !== null) {
+      out.push({ href: m[1], text: m[2].replace(/<[^>]+>/g, '').trim() });
+    }
+    return out;
+  }
+  function regexLyricText(html) {
+    var m = html.match(/<div[^>]*class="[^"]*lyric-text[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    return m ? m[1] : '';
+  }
+
+  function decodeEntities(s) {
+    return (s || '')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+      .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 10)); })
+      .replace(/&#x([0-9a-fA-F]+);/g, function (_, n) { return String.fromCharCode(parseInt(n, 16)); });
+  }
+
+  // <br> -> newline, </p> -> newline, strip remaining tags, decode entities,
+  // trim lines, drop empty lines.
+  function cleanLyricHTML(html) {
+    var t = (html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+    t = decodeEntities(t);
+    var lines = t.split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l; });
+    return lines.join('\n');
+  }
+
+  function fetchJyrics(artist, title) {
+    var firstWord = (artist || '').trim().split(/\s+/)[0] || '';
+    var searchUrl = 'https://www.jyrics.com/search/' + encodeURIComponent(title || '') + '/';
+    function pickLink(links) {
+      var ok = links.filter(function (l) { return /\/lyrics\/[^/]+\/$/.test(l.href); });
+      if (!ok.length) return null;
+      if (firstWord) {
+        var w = firstWord.toLowerCase();
+        for (var i = 0; i < ok.length; i++) {
+          if ((ok[i].href + ' ' + ok[i].text).toLowerCase().indexOf(w) !== -1) return ok[i].href;
+        }
+      }
+      return ok[0].href;
+    }
+    function linksFromDoc(doc) {
+      if (!doc) return [];
+      var as = doc.querySelectorAll('a'), out = [];
+      for (var i = 0; i < as.length; i++) out.push({ href: as[i].getAttribute('href') || '', text: as[i].textContent || '' });
+      return out;
+    }
+    return fetch(searchUrl).then(function (r) {
+      if (!r.ok) throw new Error('jyrics search failed');
+      return r.text();
+    }).then(function (html) {
+      var doc = parseHTMLDoc(html);
+      var links = doc ? linksFromDoc(doc) : regexLyricLinks(html);
+      var href = pickLink(links);
+      if (!href) throw new Error('no jyrics link');
+      var url = href.indexOf('http') === 0 ? href
+        : 'https://www.jyrics.com' + (href.charAt(0) === '/' ? href : '/' + href);
+      return fetch(url).then(function (r2) {
+        if (!r2.ok) throw new Error('jyrics page failed');
+        return r2.text();
+      });
+    }).then(function (html) {
+      var doc = parseHTMLDoc(html);
+      var inner = '';
+      if (doc) {
+        var el = doc.querySelector('.lyric-text');
+        inner = el ? el.innerHTML : '';
+      } else {
+        inner = regexLyricText(html);
+      }
+      var text = cleanLyricHTML(inner);
+      if (!text) throw new Error('no jyrics text');
+      return text;
+    }).catch(function () { return null; });
+  }
+
+  // Resolve lyrics for a song. Order (v1.11 — the old code only tried
+  // /api/get for synced lyrics and ignored everything else, so most songs
+  // showed "No lyrics" even though lrclib has the words):
+  //   1. /api/get synced lyrics
+  //   2. /api/search — first result with synced lyrics
+  //   3. plain lyrics — first the /api/get response (if it had plain but no
+  //      synced), then the first /api/search result with plainLyrics
+  //   4. bundled lyrics.json by videoId (plain text)
+  //   5. jyrics.com (plain text — last resort, only for songs nothing else has)
+  //   6. none ("No lyrics" — correct when nothing anywhere has the lyrics)
+  // Word-by-word highlighting ONLY for synced LRC with word tags (never
+  // faked for plain text).
+  // Returns {kind:'synced'|'plain'|'none', lines, words, text}
+  function resolveLyrics(catalog, song) {
+    var plainFromGet = '';
+    return fetchGet(song.artist, song.title).then(function (d) {
+      if (d && d.syncedLyrics) {
+        var parsed = trySyncedText(d.syncedLyrics);
+        if (parsed) return { kind: 'synced', lines: parsed.lines, words: parsed.words, text: '' };
+      }
+      if (d && d.plainLyrics) plainFromGet = d.plainLyrics;
+      return null;
+    }).catch(function () { return null; }).then(function (hit) {
+      if (hit) return hit;
+      return fetchSearch(song.artist, song.title).then(function (results) {
+        for (var i = 0; i < results.length; i++) {
+          var parsed = trySyncedText(results[i].syncedLyrics);
+          if (parsed) return { kind: 'synced', lines: parsed.lines, words: parsed.words, text: '' };
+        }
+        if (plainFromGet) return { kind: 'plain', lines: [], words: [], text: plainFromGet };
+        for (var j = 0; j < results.length; j++) {
+          if (results[j].plainLyrics) return { kind: 'plain', lines: [], words: [], text: results[j].plainLyrics };
+        }
+        return null;
+      }).catch(function () {
+        if (plainFromGet) return { kind: 'plain', lines: [], words: [], text: plainFromGet };
+        return null;
+      });
+    }).then(function (hit) {
+      if (hit) return hit;
+      var text = (catalog.lyrics && catalog.lyrics[song.videoId]) || '';
+      if (text) return { kind: 'plain', lines: [], words: [], text: text };
+      return fetchJyrics(song.artist, song.title).then(function (jtext) {
+        if (jtext) return { kind: 'plain', lines: [], words: [], text: jtext };
+        return { kind: 'none', lines: [], words: [], text: '' };
+      });
+    });
+  }
+
+  // Given playback position (sec), return active line index and active word index.
+  function activeAt(lyr, pos) {
+    var li = -1, wi = -1;
+    if (lyr.lines) for (var i = 0; i < lyr.lines.length; i++) if (lyr.lines[i].t <= pos) li = i;
+    if (lyr.words) for (var j = 0; j < lyr.words.length; j++) if (lyr.words[j].t <= pos) wi = j;
+    return { line: li, word: wi };
+  }
+
+  window.JMLyrics = { parseLRC: parseLRC, fetchSynced: fetchSynced, fetchGet: fetchGet, fetchSearch: fetchSearch, fetchJyrics: fetchJyrics, resolveLyrics: resolveLyrics, activeAt: activeAt };
+})();
