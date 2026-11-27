@@ -1079,51 +1079,77 @@
 
   Screens.settings = function () {
     var st = App.store, u = st.get('user');
-    var h = '';
-    h += '<div class="group"><h3>Account</h3>';
-    if (u) {
-      h += '<div class="setrow"><span class="ic">👤</span><span class="mid"><span class="t">' + esc(u.username) + '</span><span class="s">Signed in' + (u.isAdmin ? ' • Admin' : '') + '</span></span><button class="btn ghost" data-action="signout">Sign out</button></div>';
-    } else {
-      h += '<button class="setrow" data-nav="signin"><span class="ic">👤</span><span class="mid"><span class="t">Sign in</span><span class="s">Sync playlists, favorites and settings across devices</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    // v1.20: Settings is in tabs, like the Admin Panel. Before this it was
+    // one long page (Account, Audio, Playback, Data, Filters, Headphones,
+    // About, PIN) — now tapping a tab shows only that section's options.
+    var tabs = [['account', 'Account'], ['audio', 'Audio'], ['playback', 'Playback'], ['data', 'Data'], ['filters', 'Filters'], ['headphones', 'Headphones'], ['about', 'About']];
+    var tab = App.settingsTab || 'account';
+    var h = '<div class="admin-tabs">' + tabs.map(function (t) {
+      return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-action="settings-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    if (tab === 'account') {
+      h += '<div class="group"><h3>Account</h3>';
+      if (u) {
+        h += '<div class="setrow"><span class="ic">👤</span><span class="mid"><span class="t">' + esc(u.username) + '</span><span class="s">Signed in' + (u.isAdmin ? ' • Admin' : '') + '</span></span><button class="btn ghost" data-action="signout">Sign out</button></div>';
+      } else {
+        h += '<button class="setrow" data-nav="signin"><span class="ic">👤</span><span class="mid"><span class="t">Sign in</span><span class="s">Sync playlists, favorites and settings across devices</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }
+      h += '<button class="setrow" data-nav="admin"><span class="ic">🛠</span><span class="mid"><span class="t">Admin Panel</span><span class="s">Control center — users, songs, lyrics, banner, activity</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
+      h += '<div class="group"><h3>PIN lock</h3><div class="setrow"><span class="mid"><span class="t">PIN for filters</span><span class="s">' + (st.get('pin') ? 'PIN is set — changing Block videos / Women’s voices asks for it' : 'No PIN set') + '</span></span><button class="btn ghost" data-action="pin-setup">' + (st.get('pin') ? 'Change' : 'Set PIN') + '</button></div></div>';
+      return h;
     }
-    h += '<button class="setrow" data-nav="admin"><span class="ic">🛠</span><span class="mid"><span class="t">Admin Panel</span><span class="s">Control center — users, songs, lyrics, banner, activity</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
-    h += '<div class="group"><h3>Audio</h3>' +
-      '<button class="setrow" data-nav="eq"><span class="ic">🎚</span><span class="mid"><span class="t">Audio &amp; Equalizer</span><span class="s">Presets, custom sliders, volume leveling, crossfade</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      '<button class="setrow" data-nav="sources"><span class="ic">▶</span><span class="mid"><span class="t">Stream sources</span><span class="s">WEB_REMIX, TVHTML5, visionOS, WEB_CREATOR, SABR</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      settingRow('volumeLeveling', 'Volume leveling', 'Every song plays at the same loudness') +
-      settingRow('gapless', 'Gapless playback', 'No space between songs') +
-      settingRow('monoAudio', 'Mono audio', 'Merge left and right — for one earbud') +
-      settingRow('keepAwake', 'Keep screen awake', 'While viewing lyrics or driving') +
-      settingRow('autoPauseDisconnect', 'Auto-pause on disconnect', 'Pause when Bluetooth / headphones disconnect') + '</div>';
-    h += '<div class="group"><h3>Playback</h3>' +
-      '<div class="setrow"><span class="mid"><span class="t">Playback speed</span></span><select class="sel" data-setting-select="playbackSpeed">' +
-      [0.75, 1, 1.25, 1.5].map(function (v) { return '<option value="' + v + '"' + (st.get('playbackSpeed') === v ? ' selected' : '') + '>' + v + '×</option>'; }).join('') + '</select></div>' +
-      '<div class="setrow"><span class="mid"><span class="t">Crossfade</span></span><select class="sel" data-setting-select="crossfade">' +
-      [0, 2, 4, 6, 8].map(function (v) { return '<option value="' + v + '"' + (st.get('crossfade') === v ? ' selected' : '') + '>' + (v === 0 ? 'Off' : v + 's') + '</option>'; }).join('') + '</select></div>' +
-      settingRow('autoQueue', 'Auto-queue similar songs', '') + '</div>';
-    h += '<div class="group"><h3>Data</h3>' +
-      '<div class="setrow"><span class="mid"><span class="t">Audio quality — Wi-Fi</span></span><select class="sel" data-setting-select="audioQualityWifi">' +
-      ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityWifi') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
-      '<div class="setrow"><span class="mid"><span class="t">Audio quality — Mobile data</span></span><select class="sel" data-setting-select="audioQualityMobile">' +
-      ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityMobile') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
-      settingRow('dataSaver', 'Data saver mode', '') +
-      settingRow('offlineOnly', 'Offline-only mode', 'Show just downloaded songs when there is no signal') +
-      settingRow('wifiOnlyDownloads', 'Wi-Fi-only downloads', '') + '</div>';
-    var al = st.get('adminLocks') || {};
-    h += '<div class="group"><h3>Filters</h3>' +
-      settingRow('blockVideos', 'Block videos', 'Hide the Videos tab and play audio only' + (st.get('pinLockVideos') ? ' — PIN locked' : '') + (al.videos ? ' — locked by the admin' : '')) +
-      '<div class="setrow"><span class="mid"><span class="t">Women’s voices</span><span class="s">' + (st.get('voiceFilter') === 'hide-women' ? 'Hidden — women’s artists and songs are not shown' : 'Shown') + (al.womenVoices ? ' — locked by the admin' : '') + '</span></span>' + toggleHTML('voiceFilterToggle', st.get('voiceFilter') !== 'hide-women') + '</div>' +
-      settingRow('acapellaOnly', 'Acapella Only', 'Sefira / Three Weeks — vocal-only songs') + '</div>';
-    h += '<div class="group"><h3>Headphones</h3>' +
-      '<div class="setrow"><span class="mid"><span class="t">Double-tap headset button</span></span><select class="sel" data-setting-select="headsetDoubleTap">' +
-      ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetDoubleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
-      '<div class="setrow"><span class="mid"><span class="t">Triple-tap headset button</span></span><select class="sel" data-setting-select="headsetTripleTap">' +
-      ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetTripleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div></div>';
+    if (tab === 'audio') {
+      h += '<div class="group"><h3>Audio</h3>' +
+        '<button class="setrow" data-nav="eq"><span class="ic">🎚</span><span class="mid"><span class="t">Audio &amp; Equalizer</span><span class="s">Presets, custom sliders, volume leveling, crossfade</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+        '<button class="setrow" data-nav="sources"><span class="ic">▶</span><span class="mid"><span class="t">Stream sources</span><span class="s">WEB_REMIX, TVHTML5, visionOS, WEB_CREATOR, SABR</span></span><span class="chev">' + chevSvg() + '</span></button>' +
+        settingRow('volumeLeveling', 'Volume leveling', 'Every song plays at the same loudness') +
+        settingRow('gapless', 'Gapless playback', 'No space between songs') +
+        settingRow('monoAudio', 'Mono audio', 'Merge left and right — for one earbud') +
+        settingRow('keepAwake', 'Keep screen awake', 'While viewing lyrics or driving') +
+        settingRow('autoPauseDisconnect', 'Auto-pause on disconnect', 'Pause when Bluetooth / headphones disconnect') + '</div>';
+      return h;
+    }
+    if (tab === 'playback') {
+      h += '<div class="group"><h3>Playback</h3>' +
+        '<div class="setrow"><span class="mid"><span class="t">Playback speed</span></span><select class="sel" data-setting-select="playbackSpeed">' +
+        [0.75, 1, 1.25, 1.5].map(function (v) { return '<option value="' + v + '"' + (st.get('playbackSpeed') === v ? ' selected' : '') + '>' + v + '×</option>'; }).join('') + '</select></div>' +
+        '<div class="setrow"><span class="mid"><span class="t">Crossfade</span></span><select class="sel" data-setting-select="crossfade">' +
+        [0, 2, 4, 6, 8].map(function (v) { return '<option value="' + v + '"' + (st.get('crossfade') === v ? ' selected' : '') + '>' + (v === 0 ? 'Off' : v + 's') + '</option>'; }).join('') + '</select></div>' +
+        settingRow('autoQueue', 'Auto-queue similar songs', '') + '</div>';
+      return h;
+    }
+    if (tab === 'data') {
+      h += '<div class="group"><h3>Data</h3>' +
+        '<div class="setrow"><span class="mid"><span class="t">Audio quality — Wi-Fi</span></span><select class="sel" data-setting-select="audioQualityWifi">' +
+        ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityWifi') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+        '<div class="setrow"><span class="mid"><span class="t">Audio quality — Mobile data</span></span><select class="sel" data-setting-select="audioQualityMobile">' +
+        ['high', 'medium', 'low'].map(function (v) { return '<option' + (st.get('audioQualityMobile') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+        settingRow('dataSaver', 'Data saver mode', '') +
+        settingRow('offlineOnly', 'Offline-only mode', 'Show just downloaded songs when there is no signal') +
+        settingRow('wifiOnlyDownloads', 'Wi-Fi-only downloads', '') + '</div>';
+      return h;
+    }
+    if (tab === 'filters') {
+      var al = st.get('adminLocks') || {};
+      h += '<div class="group"><h3>Filters</h3>' +
+        settingRow('blockVideos', 'Block videos', 'Hide the Videos tab and play audio only' + (st.get('pinLockVideos') ? ' — PIN locked' : '') + (al.videos ? ' — locked by the admin' : '')) +
+        '<div class="setrow"><span class="mid"><span class="t">Women’s voices</span><span class="s">' + (st.get('voiceFilter') === 'hide-women' ? 'Hidden — women’s artists and songs are not shown' : 'Shown') + (al.womenVoices ? ' — locked by the admin' : '') + '</span></span>' + toggleHTML('voiceFilterToggle', st.get('voiceFilter') !== 'hide-women') + '</div>' +
+        settingRow('acapellaOnly', 'Acapella Only', 'Sefira / Three Weeks — vocal-only songs') + '</div>';
+      return h;
+    }
+    if (tab === 'headphones') {
+      h += '<div class="group"><h3>Headphones</h3>' +
+        '<div class="setrow"><span class="mid"><span class="t">Double-tap headset button</span></span><select class="sel" data-setting-select="headsetDoubleTap">' +
+        ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetDoubleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div>' +
+        '<div class="setrow"><span class="mid"><span class="t">Triple-tap headset button</span></span><select class="sel" data-setting-select="headsetTripleTap">' +
+        ['next', 'prev', 'play-pause'].map(function (v) { return '<option' + (st.get('headsetTripleTap') === v ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div></div>';
+      return h;
+    }
+    // about
     h += '<div class="group"><h3>About</h3>' +
       '<div class="setrow"><span class="mid"><span class="t">Jewish Music ' + esc(window.JM_CONFIG.VERSION) + '</span><span class="s">' + App.catalog.songs.length.toLocaleString() + ' songs • ' + App.catalog.artists.length + ' singers • ' + App.catalog.albums.length.toLocaleString() + ' albums</span></span></div>' +
       '<button class="setrow" data-action="check-new-songs"><span class="mid"><span class="t">Check for new songs</span><span class="s">Pull the newest releases from YouTube</span></span><span class="chev">' + chevSvg() + '</span></button>' +
       '<button class="setrow" data-action="clear-cache"><span class="mid"><span class="t">Clear cache</span><span class="s">Free up space used by streamed songs</span></span><span class="chev">' + chevSvg() + '</span></button></div>';
-    h += '<div class="group"><h3>PIN lock</h3><div class="setrow"><span class="mid"><span class="t">PIN for filters</span><span class="s">' + (st.get('pin') ? 'PIN is set — changing Block videos / Women’s voices asks for it' : 'No PIN set') + '</span></span><button class="btn ghost" data-action="pin-setup">' + (st.get('pin') ? 'Change' : 'Set PIN') + '</button></div></div>';
     return h;
   };
 
@@ -1233,12 +1259,24 @@
   /* ---------- admin (in-app control center) ---------- */
   Screens.admin = function () {
     var u = App.store.get('user');
+    // v1.20: the Admin Panel opens to a sign-in page ONLY. Everything
+    // (tabs, users, songs, lyrics, banner, curated, activity, Require
+    // Login) stays hidden until an admin signs in. Before this, a
+    // signed-out visitor saw the whole panel — tabs, the Add account form,
+    // Accounts (0), Everyone / Require Login — with only a "Sign in"
+    // button on top.
+    if (!u || !u.isAdmin) {
+      return '<div class="centerbox"><div class="logo">♪</div>' +
+        '<h2 style="text-align:center;font-size:24px">Admin Panel</h2>' +
+        '<p style="text-align:center;color:var(--muted);margin:10px 0 20px;line-height:1.5">' +
+        (u ? 'You are signed in as ' + esc(u.username) + ', which is not an admin account. Sign in with an admin account.' : 'Sign in with an admin account to manage users, songs, lyrics and the announcement banner.') + '</p>' +
+        '<label class="fl">Username</label><input id="si-user" class="txt" placeholder="Username" autocomplete="username">' +
+        '<label class="fl">Password</label><input id="si-pass" class="txt" type="password" placeholder="Password" autocomplete="current-password">' +
+        '<button class="btn block" data-action="admin-signin-go">Sign in</button>' +
+        '<div id="si-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
+    }
     var tabs = [['users', 'Users'], ['songs', 'Songs'], ['lyrics', 'Lyrics'], ['banner', 'Banner'], ['curated', 'Curated'], ['activity', 'Activity']];
     var h = '';
-    if (!u || !u.isAdmin) {
-      h += '<div class="lyr-note">The Admin Panel is for the admin. ' + (u ? 'You are signed in as ' + esc(u.username) + ', which is not an admin account.' : 'Sign in with an admin account to manage users, songs, lyrics and the announcement banner.') + '</div>' +
-        '<button class="btn block" data-nav="signin">Sign in</button>';
-    }
     if (!App.api.connected()) {
       h += '<div class="lyr-note">The admin server is not connected yet (BACKEND_URL is not set). Banner and curated playlists below are saved on this device for now and will sync once the backend is live.</div>';
     }
@@ -1325,6 +1363,10 @@
   }
 
   App.bindAdmin = function () {
+    // v1.20: only fetch the users list for an admin. A signed-out visitor
+    // sees only the sign-in page, so there is nothing to load for them.
+    var cu = App.store.get('user');
+    if (!cu || !cu.isAdmin) return;
     if (App.api.connected()) {
       App.api.adminUsers().then(function (r) {
         if (r && !r.error && Array.isArray(r)) {
@@ -1449,6 +1491,31 @@
       App.go('admin');
       return;
     }
+    if (a === 'admin-signin-go') {
+      // v1.20: sign in from the Admin Panel's own sign-in page. On an
+      // admin sign-in the panel opens (the route re-renders, now with the
+      // full panel); a non-admin account stays on the sign-in page with a
+      // message instead of seeing the panel.
+      var su = ($('#si-user') || {}).value || '', sp = ($('#si-pass') || {}).value || '';
+      var smsg = $('#si-msg');
+      if (!su.trim() || !sp) { if (smsg) smsg.textContent = 'Enter a username and password.'; return; }
+      if (!App.api.connected()) { if (smsg) smsg.textContent = 'The sign-in server is not connected yet.'; return; }
+      App.api.signin(su.trim(), sp).then(function (r) {
+        if (r.error) { if (smsg) smsg.textContent = r.error === 'no-backend' ? 'The sign-in server is not connected yet.' : String(r.error); return; }
+        if (r.token) {
+          App.store.set('user', { username: su.trim(), token: r.token, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          App.applyUserLocks();
+          if (App.store.get('user').isAdmin) {
+            toast('Signed in as ' + su.trim());
+            App.render();
+          } else if (smsg) {
+            smsg.textContent = 'This account is not an admin account.';
+          }
+        } else if (smsg) smsg.textContent = 'Could not sign in — check the username and password.';
+      });
+      return;
+    }
+    if (a === 'settings-tab') { App.settingsTab = d.tab; App.render(); return; }
     if (a === 'admin-tab') { App.adminTab = d.tab; App.render(); return; }
     if (a === 'admin-create-user') {
       var u = ($('#au-user') || {}).value || '', p = ($('#au-pass') || {}).value || '';
