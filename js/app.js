@@ -197,6 +197,9 @@
     // an #/admin link there goes Home.
     if (p.route === 'admin' && !window.JM_ADMIN_APP) { location.hash = '#/home'; return; }
     App.route = p.route; App.routeArg = p.arg;
+    // v1.22: entering Search starts fresh — the old query is cleared, not
+    // restored, so leaving and coming back shows an empty search box.
+    if (p.route === 'search') App.searchQ = '';
     // Track our own stack for the back rule (homepage = bottom).
     var key = p.route + '/' + p.arg.join('/');
     // Save where we were on the screen we are leaving.
@@ -647,7 +650,8 @@
       // v1.18: search box + grid/list toggle. Results live in their own
       // div so typing / switching layout doesn't re-render the whole page.
       var lay = App.singersLayout || 'grid';
-      html = '<div class="searchbar">🔍<input id="singers-input" type="search" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
+      // v1.22: type="text" (not "search") — same double-x fix as the main search.
+      html = '<div class="searchbar">🔍<input id="singers-input" type="text" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
         '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
         '<div class="layout-toggle">' +
         '<button class="lt-btn' + (lay === 'grid' ? ' on' : '') + '" data-action="singers-layout" data-layout="grid" aria-label="Grid view"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>' +
@@ -820,7 +824,9 @@
     if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
     var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
     App._lastList = res;
-    if (!res.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.</div>';
+    // v1.22: when Acapella Only is on, most singers are hidden — say so,
+    // or a plain singer like Chaim Horowitz looks "missing" with no clue why.
+    if (!res.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.' + (App.catalog.acapellaOnly ? '<br>Acapella Only is on — turn it off in Settings to see every singer.' : '') + '</div>';
     var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
       return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
     }).slice(0, 5);
@@ -836,7 +842,9 @@
   }
 
   Screens.search = function () {
-    return '<div class="searchbar">🔍<input id="search-input" type="search" placeholder="Song, singer, or album…" autocomplete="off">' +
+    // v1.22: type="text" (not "search") — the browser's own little blue clear
+    // x on type="search" showed next to the app's ✕ button, so there were two.
+    return '<div class="searchbar">🔍<input id="search-input" type="text" placeholder="Song, singer, or album…" autocomplete="off">' +
       '<button class="clr" data-action="clear-search">✕</button></div>' +
       '<div id="search-results">' + searchResultsHTML(App.searchQ) + '</div>';
   };
