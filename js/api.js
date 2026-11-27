@@ -107,6 +107,21 @@
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   };
 
+  Api.prototype.changePassword = function (newPass) {
+    var self = this;
+    if (!self._token) return Promise.resolve({ error: 'Not signed in' });
+    return fetch(self.base() + '/auth/v1/user', {
+      method: 'PUT',
+      headers: { 'apikey': self.key(), 'Authorization': 'Bearer ' + self._token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: newPass })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Could not change password' };
+        return { ok: true };
+      });
+    }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+
   Api.prototype.signin = function (u, p) {
     var self = this;
     if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
