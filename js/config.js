@@ -11,6 +11,6 @@ window.JM_CONFIG = {
   BACKEND_URL: "https://ayrzhnrdqlngbcdcyquy.supabase.co",               // <-- Supabase project URL, e.g. "https://abcdefgh.supabase.co"
   SUPABASE_ANON_KEY: "sb_publishable_I66vAtp9YdKtk0GFGTOwvg_2ekQxYes",        // <-- Supabase anon (publishable) key for the same project
   APP_NAME: "Jewish Music",
-  VERSION: "1.22",
+  VERSION: "1.23",
   LRC_API: "https://lrclib.net/api/get"
 };
