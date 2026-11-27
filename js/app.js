@@ -198,6 +198,12 @@
     };
     $('#title').textContent = titles[p.route] || 'Jewish Music';
     $('#backbtn').classList.toggle('show', p.route !== 'home');
+    // v1.20 (fix): no search or menu buttons on the Admin Panel — he asked
+    // for them to be taken off there (they were the two icons at the top
+    // right of the Admin Panel). The back arrow stays.
+    var sb = $('#searchbtn'), mb = $('#menubtn');
+    if (sb) sb.classList.toggle('hide', p.route === 'admin');
+    if (mb) mb.classList.toggle('hide', p.route === 'admin');
     // v1.18: the bottom nav bar is gone — the drawer holds the nav.
     // Highlight Home in the drawer when on Home, and show the account status.
     document.querySelectorAll('#drawer .drawer-item').forEach(function (b) {
@@ -1084,8 +1090,11 @@
     // About, PIN) — now tapping a tab shows only that section's options.
     var tabs = [['account', 'Account'], ['audio', 'Audio'], ['playback', 'Playback'], ['data', 'Data'], ['filters', 'Filters'], ['headphones', 'Headphones'], ['about', 'About']];
     var tab = App.settingsTab || 'account';
-    var h = '<div class="admin-tabs">' + tabs.map(function (t) {
-      return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-action="settings-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    // v1.20 (fix): the tabs are ROWS, not pills — a vertical list of
+    // full-width rows, one per section, with a chevron. Tapping a row
+    // shows that section below. The open section's row is pink.
+    var h = '<div class="group settings-tabs">' + tabs.map(function (t) {
+      return '<button class="setrow' + (tab === t[0] ? ' on' : '') + '" data-action="settings-tab" data-tab="' + t[0] + '"><span class="mid"><span class="t">' + t[1] + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('') + '</div>';
     if (tab === 'account') {
       h += '<div class="group"><h3>Account</h3>';
