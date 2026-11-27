@@ -361,6 +361,29 @@
     });
   };
 
+  // v1.21: fetch a video's title + channel from YouTube, server-side.
+  // The Edge Function 'youtube' calls YouTube (a browser fetch is
+  // blocked with a 403 on the Origin header). Used by Admin Add Song:
+  // paste a link and the title + singer fill themselves in.
+  Api.prototype.videoInfo = function (videoId) {
+    var cfg = window.JM_CONFIG || {};
+    var url = (cfg.BACKEND_URL || '') + '/functions/v1/youtube';
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + (cfg.SUPABASE_ANON_KEY || ''),
+        'apikey': cfg.SUPABASE_ANON_KEY || ''
+      },
+      body: JSON.stringify({ action: 'video', videoId: videoId })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || d.error || !d.video) return { error: (d && d.error) || 'video lookup failed' };
+      return { ok: true, video: d.video };
+    }).catch(function (e) {
+      return { error: String(e && e.message || e) };
+    });
+  };
+
   Api.prototype.adminAddSong = function (o) {
     var self = this;
     var m = (o.youtubeUrl || '').match(/[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/);
