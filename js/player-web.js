@@ -236,7 +236,40 @@
     if (at > this.queue.length) at = this.queue.length;
     this.queue.splice(at, 0, { videoId: videoId, title: title || '', artist: artist || '', album: album || '' });
   };
-  WebPlayer.prototype.searchNewSongs = function () { return Promise.resolve({ error: 'web: new-song pull is native-only; catalog updates come from the Admin overlay' }); };
+  // v1.21: the web app CAN check for new songs now — the Supabase Edge
+  // Function 'youtube' calls YouTube server-side (a browser fetch is
+  // blocked by YouTube with a 403 on the Origin header). Results come
+  // back through the same 'searchNewSongs' event the native player uses.
+  WebPlayer.prototype.searchNewSongs = function (artist) {
+    var self = this;
+    var cfg = window.JM_CONFIG || {};
+    var url = (cfg.BACKEND_URL || '') + '/functions/v1/youtube';
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + (cfg.SUPABASE_ANON_KEY || ''),
+        'apikey': cfg.SUPABASE_ANON_KEY || ''
+      },
+      body: JSON.stringify({ action: 'search', query: artist || '', max: 20 })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || d.error || !d.songs) {
+        self.onEvent({ type: 'searchNewSongs', results: [], error: (d && d.error) || 'search failed' });
+        return { error: (d && d.error) || 'search failed' };
+      }
+      var results = d.songs.map(function (s) {
+        return {
+          videoId: s.videoId, title: s.title, artist: s.channel || artist || '',
+          thumb: 'https://i.ytimg.com/vi/' + s.videoId + '/hqdefault.jpg'
+        };
+      });
+      self.onEvent({ type: 'searchNewSongs', results: results });
+      return { ok: true };
+    }).catch(function (e) {
+      self.onEvent({ type: 'searchNewSongs', results: [], error: String(e && e.message || e) });
+      return { error: String(e && e.message || e) };
+    });
+  };
   WebPlayer.prototype.download = function (videoId) { return Promise.resolve({ error: 'web: downloads are not available in the web app (iPhone/Safari limit)' }); };
   WebPlayer.prototype.getDownloadSize = function () { return Promise.resolve({ bytes: 0 }); };
   WebPlayer.prototype.clearCache = function () { return Promise.resolve({ ok: true }); };
