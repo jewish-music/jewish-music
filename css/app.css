@@ -207,7 +207,12 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 #minipill .rbtn.on{color:var(--pink);border-color:var(--pink)}
 
 /* ---------- now playing ---------- */
-.np-box{position:relative;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:16/10;margin-top:4px}
+/* v1.23: Now Playing fills the screen — the mini-player pill is hidden on
+   this screen, so the 110px bottom padding reserved for it is dropped, and
+   the photo grows (flex:1) to fill the space, pushing everything down. */
+#screen.np{padding-bottom:16px}
+#np-root{display:flex;flex-direction:column;min-height:100%}
+.np-box{position:relative;border-radius:20px;overflow:hidden;background:#000;flex:1;min-height:260px;margin-top:4px}
 .np-box img.art{width:100%;height:100%;object-fit:cover}
 .np-box .ytwrap{position:absolute;inset:0}
 .np-box .ytwrap iframe{width:100%;height:100%;border:0}
