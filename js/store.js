@@ -5,6 +5,7 @@
   var KEY = 'jm-store-v1';
 
   var DEFAULTS = {
+    theme: 'gold',                 // v1.24: 'gold' (Dark Gold) | 'oled' (Pure Black) | 'midnight'
     voiceFilter: 'all',            // 'all' | 'hide-women'  (women's voices filter)
     blockVideos: false,
     pin: '',                        // 4-digit PIN; empty = no PIN lock
