@@ -1520,9 +1520,7 @@
       '<button class="qbadge" data-action="show-quality">⚙ ' + esc((p.store.get('videoQuality') || 'auto')) + '</button>' +
       '<button class="fsbtn" data-action="fullscreen" aria-label="Full screen">⛶</button></div>' +
       '<div class="np-title"><div class="tt"><h2>' + esc(song.title) + '</h2><div class="ar">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
-      '<button class="roundbtn" data-action="share" data-song="' + esc(song.videoId) + '">↗</button>' +
-      '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : 'var(--accent-text)') + '">' + heartSvg(fav, 22) + '</button>' +
-      '<button class="roundbtn" data-action="save-file" data-song="' + esc(song.videoId) + '" title="Save file">⬇</button></div>' +
+      '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : 'var(--accent-text)') + '">' + heartSvg(fav, 22) + '</button></div>' +
       '<div class="prog"><input type="range" id="np-seek" min="0" max="' + Math.max(1, Math.round(p.duration || song.duration || 0)) + '" value="' + Math.round(p.position || 0) + '" step="1">' +
       '<div class="times"><span id="np-pos">' + fmtDur(p.position) + '</span><span id="np-dur">' + fmtDur(p.duration || song.duration) + '</span></div></div>' +
       '<div class="controls"><button class="prevnext" data-action="prev">⏮</button>' +
@@ -2237,10 +2235,14 @@
       return;
     }
     if (a === 'np-more') {
+      // v1.24: Share + Save file live here now (moved off the title row).
+      var curId = (App.player.current && App.player.current.videoId) || '';
       showSheet('<h3 style="margin-bottom:10px">More</h3><div class="sleepopts">' +
         [0.75, 1, 1.25, 1.5].map(function (v) {
           return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
         }).join('') + '</div>' +
+        '<button class="setrow" data-action="share" data-song="' + esc(curId) + '"><span class="mid"><span class="t">↗ Share</span></span></button>' +
+        '<button class="setrow" data-action="save-file" data-song="' + esc(curId) + '"><span class="mid"><span class="t">⬇ Save file</span></span></button>' +
         '<button class="setrow" data-action="download"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
         '<button class="setrow" data-nav="eq"><span class="mid"><span class="t">Audio &amp; Equalizer</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         '<button class="setrow" data-nav="sources"><span class="mid"><span class="t">Stream sources</span></span><span class="chev">' + chevSvg() + '</span></button>');
