@@ -212,6 +212,10 @@
   Player.prototype.setSpeed = function (s) { this.store.set('playbackSpeed', s); this._call('setSpeed', [s]); };
   Player.prototype.setVideoQuality = function (q) { this.store.set('videoQuality', q); this._call('setVideoQuality', [q]); };
   Player.prototype.setMode = function (mode) {
+    // Block Videos means audio only: refuse any switch into video mode,
+    // so a video card tap or the Now Playing toggle can't get video
+    // playing while videos are blocked.
+    if (mode === 'video' && this.store && this.store.get('blockVideos')) return;
     this.mode = mode;
     this._call('setAudioVideo', [mode]);
     this._notify({ type: 'mode', mode: mode });
