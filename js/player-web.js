@@ -96,6 +96,13 @@
     try { this.player.setPlaybackRate(this.speed); } catch (e) {}
   };
   WebPlayer.prototype._onEnded = function () {
+    // v1.24: end-of-song sleep timer — stop here instead of advancing.
+    if (this.sleepEndOfSong) {
+      this.sleepEndOfSong = false;
+      this.pause();
+      this._emit('sleep', { done: true });
+      return;
+    }
     if (this.repeat === 'one') { this.seekTo(0); this.resume(); return; }
     this.next();
   };
@@ -200,10 +207,19 @@
   WebPlayer.prototype.setSleepTimer = function (minutes) {
     var self = this;
     if (this.sleepTimerId) { clearTimeout(this.sleepTimerId); this.sleepTimerId = null; }
+    // v1.24: minutes === -1 means "End of current song" — no timeout,
+    // _onEnded stops the queue instead (see above).
+    if (minutes === -1) { this.sleepEndOfSong = true; this.sleepUntil = 0; return; }
+    this.sleepEndOfSong = false;
     if (minutes > 0) {
       this.sleepUntil = Date.now() + minutes * 60000;
       this.sleepTimerId = setTimeout(function () { self.pause(); self.sleepUntil = 0; self._emit('sleep', { done: true }); }, minutes * 60000);
     } else this.sleepUntil = 0;
+  };
+  // v1.24: the facade calls this directly (same flag as setSleepTimer(-1)).
+  WebPlayer.prototype.setSleepEndOfSong = function (b) {
+    this.sleepEndOfSong = !!b;
+    if (b) { if (this.sleepTimerId) { clearTimeout(this.sleepTimerId); this.sleepTimerId = null; } this.sleepUntil = 0; }
   };
   WebPlayer.prototype.setShuffle = function (b) { this.shuffle = !!b; };
   WebPlayer.prototype.setRepeat = function (r) { this.repeat = r; };
