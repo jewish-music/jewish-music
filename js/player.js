@@ -17,6 +17,12 @@
     this.shuffle = false; this.repeat = 'off';
     this.listeners = [];
     this._web = null;
+    // v1.24: sleep timer state. sleepEndOfSong = stop after the song that
+    // is playing now (-1 in setSleepTimer); sleepUntil = epoch ms the
+    // minute timer ends at (0 = no minute timer). _sleepTrackId is the
+    // song the end-of-song timer applies to — a NEW track event for a
+    // different song means the old one ended, so the player pauses.
+    this.sleepEndOfSong = false; this.sleepUntil = 0; this._sleepTrackId = null;
   }
 
   Player.prototype.on = function (fn) { this.listeners.push(fn); };
@@ -85,7 +91,18 @@
     ev = ev || {};
     if (ev.type === 'state') {
       if (typeof ev.playing === 'boolean') this.playing = ev.playing;
-      if (ev.ended) { this.playing = false; if (this.current) this.store.recordPlay(this.current.videoId, true); }
+      if (ev.ended) {
+        this.playing = false;
+        if (this.current) this.store.recordPlay(this.current.videoId, true);
+        // v1.24: the queue ended with the sleep timer on — the song is
+        // over, so the timer is done. (The web shim already notifies
+        // 'sleep done' itself in _onEnded, so only notify here on native.)
+        if (this.sleepEndOfSong) {
+          this.sleepEndOfSong = false; this._sleepTrackId = null;
+          this.store.set('sleepTimer', 0);
+          if (this.native) this._notify({ type: 'sleep', done: true });
+        }
+      }
     } else if (ev.type === 'progress') {
       this.position = ev.position || 0; this.duration = ev.duration || this.duration;
     } else if (ev.type === 'track') {
@@ -94,6 +111,17 @@
       if (s) this.current = s;
       else if (ev.videoId) this.current = { videoId: ev.videoId, title: ev.title || '', artist: ev.artist || '' };
       this.position = 0; this.duration = 0;
+      // v1.24: end-of-song sleep timer — the native player auto-advances
+      // to the next track when a song ends, so a 'track' event for a
+      // DIFFERENT song means the timed song is over: pause at once.
+      // (A track event for the same song — e.g. a replay — is not the end.)
+      if (this.sleepEndOfSong && ev.videoId && this._sleepTrackId && ev.videoId !== this._sleepTrackId) {
+        this.sleepEndOfSong = false; this._sleepTrackId = null;
+        this.store.set('sleepTimer', 0);
+        this._notify({ type: 'sleep', done: true });
+        this.pause();
+        return;
+      }
     } else if (ev.type === 'queue') {
       if (ev.queue) this.queue = ev.queue;
       if (typeof ev.index === 'number') this.index = ev.index;
@@ -189,9 +217,70 @@
     this._notify({ type: 'mode', mode: mode });
   };
   Player.prototype.setSleepTimer = function (min) {
+    // v1.24: min === -1 means "End of current song". The native bridge
+    // only knows minute timers, so clear any native timer (0) and let
+    // the JS side stop playback when the song ends (see _handleEvent
+    // 'track' / 'state'). The web shim gets the same flag.
+    if (min === -1) {
+      this.sleepEndOfSong = true;
+      this.sleepUntil = 0;
+      this._sleepTrackId = this.current ? this.current.videoId : null;
+      this.store.set('sleepTimer', -1);
+      this._call('setSleepTimer', [0]);
+      if (this._web && this._web.setSleepEndOfSong) this._web.setSleepEndOfSong(true);
+      this._notify({ type: 'sleep', minutes: -1 });
+      return;
+    }
+    this.sleepEndOfSong = false; this._sleepTrackId = null;
+    if (this._web && this._web.setSleepEndOfSong) this._web.setSleepEndOfSong(false);
+    // v1.24: remember when the minute timer ends, so the Now Playing
+    // sleep button can show the countdown (the native side never reports it).
+    this.sleepUntil = min > 0 ? Date.now() + min * 60000 : 0;
     this.store.set('sleepTimer', min);
     this._call('setSleepTimer', [min]);
     this._notify({ type: 'sleep', minutes: min });
+  };
+  // Seconds left on the minute timer (0 = none); -1 = end-of-song timer.
+  Player.prototype.sleepRemainingSec = function () {
+    if (this.sleepEndOfSong) return -1;
+    if (!this.sleepUntil) return 0;
+    return Math.max(0, Math.round((this.sleepUntil - Date.now()) / 1000));
+  };
+  // v1.24: remove one song from Up Next. The bridge has no remove-one
+  // call, so the native queue is rebuilt without it via the existing
+  // playQueue call (JSON string, same as playSong). Removing the song
+  // that is playing starts the next one; removing any other song keeps
+  // the current song and restores its position afterwards (the rebuild
+  // restarts the current track from 0, so a delayed seek puts it back).
+  Player.prototype.removeFromQueue = function (idx) {
+    if (idx == null || idx < 0 || idx >= this.queue.length) return false;
+    var wasCurrent = idx === this.index;
+    var oldPos = this.position;
+    this.queue.splice(idx, 1);
+    if (!this.queue.length) {
+      this.index = 0;
+      this.stop();
+      this._notify({ type: 'queue', queue: [], index: 0 });
+      return true;
+    }
+    if (wasCurrent) {
+      this.index = Math.min(idx, this.queue.length - 1);
+      this.current = this.queue[this.index];
+      this.position = 0; this.duration = this.current.duration || 0;
+    } else if (idx < this.index) {
+      this.index--;
+    }
+    this._call('playQueue', [JSON.stringify(this.queue.map(function (s) { return { videoId: s.videoId, title: s.title, artist: s.artist, album: s.album }; })), this.index]);
+    if (!wasCurrent && this.current) {
+      var self = this;
+      setTimeout(function () { try { self.seekTo(oldPos); } catch (e) {} }, 600);
+    }
+    this._notify({ type: 'queue', queue: this.queue, index: this.index });
+    if (wasCurrent) {
+      this._notify({ type: 'track', videoId: this.current.videoId });
+      this._notify({ type: 'state', playing: true });
+    }
+    return true;
   };
   Player.prototype.setShuffle = function (b) { this.shuffle = !!b; this._call('setShuffle', [!!b]); this._notify({ type: 'shuffle', value: !!b }); };
   Player.prototype.setRepeat = function (r) { this.repeat = r; this._call('setRepeat', [r]); this._notify({ type: 'repeat', value: r }); };
