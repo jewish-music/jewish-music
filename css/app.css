@@ -1,11 +1,31 @@
-/* Jewish Music — shared web UI. Dark professional theme matching the references.
-   bg #171210, cards #241c18, pink accent #f3b7c4, text white, muted #b8a89e. */
+/* Jewish Music — shared web UI. v1.24: Tab's WEB app themes.
+   Dark Gold is the default; --accent (gold) replaces the old pink accent
+   (#f3b7c4) everywhere. --pink / --pink-soft / --pink-dark / --pink-text
+   are kept as aliases of the accent so existing rules recolor per theme.
+   Themes (body.theme-*): gold #0f0f0f/#f2b544, oled #000000, midnight
+   #080d1a with a BLUE accent #6cb4ff. */
 :root{
-  --bg:#171210; --bg2:#1d1713; --card:#241c18; --card2:#2e2420; --card3:#3a2d28;
-  --line:#3a2d28; --text:#ffffff; --muted:#b8a89e; --muted2:#8d7d74;
-  --pink:#f3b7c4; --pink-soft:#f8d3db; --pink-dark:#5c2b38; --pink-text:#2b141a;
+  --bg:#0f0f0f; --bg2:#181818; --card:#1e1e1e; --card2:#282828; --card3:#3a3a3a;
+  --line:rgba(255,255,255,.08); --text:#f5f4f8; --muted:#aaaaaa; --muted2:#777777;
+  --accent:#f2b544; --accent-bright:#f8da78; --accent-dim:rgba(242,181,68,.16); --accent-text:#120f08;
+  --pink:var(--accent); --pink-soft:var(--accent-bright); --pink-dark:#3a3020; --pink-text:var(--accent-text);
   --green:#8fd6a0; --red:#e88; --radius:18px; --radius-sm:12px;
   --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+body.theme-gold{
+  --bg:#0f0f0f; --bg2:#181818; --card:#1e1e1e; --card2:#282828; --card3:#3a3a3a;
+  --line:rgba(255,255,255,.08); --text:#f5f4f8; --muted:#aaaaaa; --muted2:#777777;
+  --accent:#f2b544; --accent-bright:#f8da78; --accent-dim:rgba(242,181,68,.16); --accent-text:#120f08;
+}
+body.theme-oled{
+  --bg:#000000; --bg2:#0a0a0d; --card:#121218; --card2:#1a1a24; --card3:#262633;
+  --line:rgba(255,255,255,.08); --text:#f5f4f8; --muted:#aaaaaa; --muted2:#777777;
+  --accent:#f2b544; --accent-bright:#f8da78; --accent-dim:rgba(242,181,68,.16); --accent-text:#120f08;
+}
+body.theme-midnight{
+  --bg:#080d1a; --bg2:#0f172b; --card:#16213b; --card2:#1e2c4e; --card3:#2a3a5e;
+  --line:rgba(108,180,255,.18); --text:#f5f4f8; --muted:#9db4d6; --muted2:#6b7f9e;
+  --accent:#6cb4ff; --accent-bright:#a3d1ff; --accent-dim:rgba(108,180,255,.16); --accent-text:#081120;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -140,7 +160,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 /* ---------- side drawer (v1.18 — replaces the bottom nav bar) ---------- */
 #drawer-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;z-index:70}
 #drawer-backdrop.show{display:block}
-#drawer{position:absolute;top:0;bottom:0;right:0;width:300px;max-width:84%;background:#241c18;border-left:1px solid var(--line);
+#drawer{position:absolute;top:0;bottom:0;right:0;width:300px;max-width:84%;background:var(--card);border-left:1px solid var(--line);
   z-index:80;transform:translateX(102%);transition:transform .22s ease;padding:18px 14px calc(20px + env(safe-area-inset-bottom));
   overflow-y:auto;box-shadow:-12px 0 32px rgba(0,0,0,.5)}
 #drawer.open{transform:translateX(0)}
@@ -155,7 +175,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
   font-size:16.5px;font-weight:600;color:var(--text);margin-bottom:2px}
 .drawer-item .d-ic{width:28px;height:28px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .drawer-item .d-ic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.drawer-item.on{background:#5c3a44;color:var(--pink)}
+.drawer-item.on{background:var(--accent-dim);color:var(--accent-bright)}
 
 /* ---------- back-to-top (v1.18) ---------- */
 #totop{position:absolute;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;
@@ -173,7 +193,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 
 /* v1.18: big genre page header — collage + large name + pink Play */
 .genre-head{position:relative;border-radius:20px;overflow:hidden;min-height:190px;display:flex;flex-direction:column;
-  justify-content:flex-end;padding:18px;margin:4px 0 18px;background:#241c18}
+  justify-content:flex-end;padding:18px;margin:4px 0 18px;background:var(--card)}
 .genre-head .collage{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;opacity:.55}
 .genre-head .collage img{width:100%;height:100%;object-fit:cover}
 .genre-head::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(23,18,16,.15),rgba(23,18,16,.85))}
@@ -193,7 +213,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 
 /* ---------- floating pill mini-player ---------- */
 #minipill{position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:50;
-  background:#2b211d;border:1px solid var(--card3);border-radius:999px;display:flex;align-items:center;gap:12px;
+  background:var(--card2);border:1px solid var(--card3);border-radius:999px;display:flex;align-items:center;gap:12px;
   padding:8px 10px 8px 8px;box-shadow:0 10px 30px rgba(0,0,0,.55);cursor:pointer;touch-action:pan-y;transition:transform .2s,opacity .2s}
 #minipill.hidden{display:none}
 #minipill.dismiss{transform:translateY(140%);opacity:0}
@@ -225,15 +245,15 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .np-title .tt{flex:1;min-width:0}
 .np-title h2{font-size:23px;font-weight:700}
 .np-title .ar{color:var(--muted);font-size:15px;margin-top:4px}
-.roundbtn{width:48px;height:48px;border-radius:50%;background:var(--pink-soft);color:#3a2028;display:flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto}
+.roundbtn{width:48px;height:48px;border-radius:50%;background:var(--pink-soft);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto}
 .roundbtn.dark{background:var(--card2);color:var(--text)}
 .prog{margin:22px 2px 0}
 .prog input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;background:linear-gradient(to right,var(--pink) var(--fill,0%),#4a3a34 var(--fill,0%));outline:none}
-.prog input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--pink);border:3px solid #f8d3db;cursor:pointer}
+.prog input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--pink);border:3px solid var(--accent-bright);cursor:pointer}
 .prog .times{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:8px}
 .controls{display:flex;align-items:center;justify-content:center;gap:22px;margin-top:16px}
 .controls .prevnext{width:58px;height:58px;border-radius:50%;background:var(--card2);font-size:21px;display:flex;align-items:center;justify-content:center}
-.controls .playbig{width:150px;height:64px;border-radius:999px;background:var(--pink-soft);color:#3a2028;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px}
+.controls .playbig{width:150px;height:64px;border-radius:999px;background:var(--pink-soft);color:var(--accent-text);font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px}
 .np-tools{display:flex;justify-content:center;gap:12px;margin-top:24px;flex-wrap:wrap}
 .np-tools button{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--card3);font-size:20px;display:flex;align-items:center;justify-content:center;color:var(--text)}
 .np-tools button.on{color:var(--pink);border-color:var(--pink)}
@@ -281,7 +301,7 @@ label.fl{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margi
 .tgl .tr{position:absolute;inset:0;border-radius:999px;background:#4a3a34;border:1.5px solid #5d4a43;transition:.18s}
 .tgl .kn{position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#8d7d74;display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff;transition:.18s;font-weight:800}
 .tgl input:checked~.tr{background:var(--pink);border-color:var(--pink)}
-.tgl input:checked~.kn{left:28px;background:#5c2b38}
+.tgl input:checked~.kn{left:28px;background:var(--accent-text)}
 .tgl input:checked~.kn::after{content:"✓"}
 .tgl input:not(:checked)~.kn::after{content:"✕";font-size:11px}
 
@@ -342,3 +362,97 @@ input[type="search"]::-ms-clear{display:none}
 .stat{background:var(--card);border-radius:var(--radius);padding:14px}
 .stat .n{font-size:24px;font-weight:800}
 .stat .l{color:var(--muted);font-size:13px;margin-top:2px}
+
+/* ---------- v1.24: grouped Settings (Tab web style), themes, auth ---------- */
+.settings-group{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-bottom:16px}
+.settings-group-title{padding:12px 16px 8px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border-bottom:1px solid rgba(255,255,255,.05)}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.05);width:100%;text-align:left;background:none}
+.setting-row:last-child{border-bottom:none}
+.setting-label{font-weight:600;font-size:14px}
+.setting-desc{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4}
+.setting-row .chev{color:var(--muted);display:flex;align-items:center}
+.lock-badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(239,91,91,.16);color:#ff9c9c;border:1px solid rgba(239,91,91,.35);margin-left:6px;vertical-align:1px}
+.theme-pills{display:flex;gap:8px}
+.theme-pill{flex:1;padding:9px 10px;border-radius:10px;font-size:13px;font-weight:600;background:var(--card2);color:var(--muted);border:1px solid var(--line);text-align:center}
+.theme-pill.active{background:var(--accent-dim);color:var(--accent-bright);border-color:var(--accent)}
+.btn-gold{padding:9px 16px;border-radius:999px;font-size:13px;font-weight:800;background:linear-gradient(135deg,var(--accent-bright),var(--accent));color:var(--accent-text);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex-shrink:0}
+.btn-outline{padding:8px 14px;border-radius:999px;font-size:13px;font-weight:700;background:var(--card2);border:1px solid var(--accent);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex-shrink:0}
+.seg-tabs{display:flex;gap:8px;margin-bottom:14px}
+.seg-btn{flex:1;padding:10px 0;border-radius:999px;background:var(--card);font-weight:700;font-size:14px;color:var(--muted)}
+.seg-btn.on{background:var(--accent);color:var(--accent-text)}
+.auth-card{background:var(--card);border:1px solid var(--accent-dim);border-radius:20px;padding:22px}
+.tgl input:disabled~.tr,.tgl input:disabled~.kn{opacity:.45;cursor:not-allowed}
+
+/* ---------- v1.24: Home top (Tab web style), large mix cards, Quick Picks grid ---------- */
+.home-top{margin:2px 0 4px}
+.home-head{display:flex;align-items:center;gap:12px;padding:6px 0 12px}
+.home-logo{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:0 0 auto;
+  box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.home-title{font-size:23px;font-weight:800;white-space:nowrap}
+.home-icbtn{width:40px;height:40px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  background:var(--card);border:1px solid var(--line);color:var(--text)}
+.home-icbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.signin-pill{flex:0 0 auto;padding:9px 16px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent-bright);
+  font-size:14px;font-weight:700;background:transparent;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.signin-pill.signed{border-color:var(--line);color:var(--text);background:var(--card)}
+.home-mode{display:flex;gap:10px;padding:2px 0 12px}
+.mode-pill{padding:10px 22px;border-radius:999px;background:var(--card);color:var(--text);font-size:15px;font-weight:700;
+  display:flex;align-items:center;gap:7px}
+.mode-pill.on{background:linear-gradient(135deg,var(--accent-bright),var(--accent));color:var(--accent-text)}
+.catchips{display:flex;gap:9px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:none}
+.catchip{flex:0 0 auto;padding:9px 17px;border-radius:999px;background:var(--card);border:1px solid var(--line);
+  font-size:14px;font-weight:600;white-space:nowrap;color:var(--text)}
+.catchip.on{background:#fff;color:#111;border-color:#fff}
+/* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
+   round play button top-right, title + subtitle overlaid at the bottom. */
+.mixcard-lg{position:relative;width:280px;height:210px;border-radius:20px;overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
+.mixcard-lg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mixcard-lg-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;color:var(--muted)}
+.mixcard-lg .mix-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.15) 30%,rgba(0,0,0,.78))}
+.mixcard-lg .mix-tag{position:absolute;top:12px;left:12px;z-index:2;background:rgba(0,0,0,.55);color:#fff;
+  font-size:11px;font-weight:800;letter-spacing:.1em;padding:6px 10px;border-radius:999px}
+.mixcard-lg .mix-play{position:absolute;top:10px;right:10px;z-index:2;width:44px;height:44px;border-radius:50%;
+  background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-size:16px;
+  box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.mixcard-lg .mix-txt{position:absolute;left:14px;right:14px;bottom:12px;z-index:2;display:flex;flex-direction:column}
+.mixcard-lg .mix-txt .t{font-weight:800;font-size:17px;color:#fff;line-height:1.25}
+.mixcard-lg .mix-txt .s{font-size:13px;color:rgba(255,255,255,.8);margin-top:3px}
+/* Video cards (v1.24, Task C): duration badge bottom-right on the art. */
+.vcard .thumb .dur-badge,.featcard .thumb .dur-badge{position:absolute;right:8px;bottom:8px;z-index:2;
+  background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px}
+/* Quick Picks: 4-row sideways horizontal grid (Tab's web app). */
+.qp-grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(4,auto);grid-auto-columns:minmax(250px,80%);
+  gap:0 20px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+.qp-grid .songrow{border-bottom:1px solid rgba(255,255,255,.03)}
+/* Update banner on Home (v1.24, Task J) — only ever rendered when an
+   update is known AND the updater bridge exists. */
+.update-banner{display:flex;align-items:center;gap:10px;background:linear-gradient(120deg,rgba(242,181,68,.22),rgba(242,181,68,.08));
+  border:1px solid var(--accent);border-radius:var(--radius);padding:12px 14px;margin:4px 0 14px}
+.update-banner .ub-ic{width:34px;height:34px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  background:var(--accent);color:var(--accent-text);font-size:17px;font-weight:800}
+.update-banner .ub-t{flex:1;min-width:0;font-weight:700;font-size:14.5px;line-height:1.35}
+.update-banner .ub-x{flex:0 0 auto;color:var(--muted);font-size:17px;padding:6px}
+/* Up Next queue rows (v1.24): the ✕ removes the song from the queue. */
+.qrow{display:flex;align-items:center;gap:4px}
+.qrow .q-x{flex:0 0 auto;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  color:var(--muted);font-size:17px}
+.qrow .q-x:active{background:var(--card2);color:var(--text)}
+/* Now Playing ±10s + auto-hide controls (v1.24, Task N). */
+.np-tapzone{position:absolute;inset:0;z-index:2}
+.np-box .np-skip{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:52px;height:52px;border-radius:50%;
+  background:rgba(0,0,0,.55);color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  transition:opacity .3s}
+.np-box .np-skip.left{left:12px}
+.np-box .np-skip.right{right:12px}
+.np-box.hide-ctl .avtoggle,.np-box.hide-ctl .qbadge,.np-box.hide-ctl .fsbtn,.np-box.hide-ctl .np-skip{opacity:0;pointer-events:none}
+.np-box .avtoggle,.np-box .qbadge,.np-box .fsbtn{transition:opacity .3s}
+.np-tools button.sleepbtn{flex-direction:column;gap:0;line-height:1.15;font-size:16px}
+.np-tools button .sleep-cd{font-size:10.5px;font-weight:700;color:var(--muted)}
+.np-tools button.sleepbtn.on .sleep-cd{color:var(--pink)}
+/* Lyrics (v1.24): lines are tappable (seek), per-line RTL. */
+.lyr-line{cursor:pointer}
+.lyr-plain-line{padding:5px 6px;font-size:16.5px;line-height:1.7;color:var(--text)}
+/* Admin checkbox rows (v1.24). */
+.checkrow{display:flex;gap:16px;flex-wrap:wrap;margin:4px 2px 6px}
+.checkrow label{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.checkrow input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
