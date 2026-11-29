@@ -24,7 +24,12 @@
 
   Api.prototype._headers = function () {
     var u = (this.store && this.store.get('user')) || null;
-    var token = (u && u.token) || this._token || this.key();
+    // Prefer the fresh token from the current sign-in over the stored
+    // one: after a username change the stored user can be stale
+    // ("shlomie") with an expired token, and the profile lookup inside
+    // signin used that expired token and failed with "JWT expired"
+    // even though the fresh sign-in had just succeeded.
+    var token = this._token || (u && u.token) || this.key();
     return {
       'apikey': this.key(),
       'Authorization': 'Bearer ' + token,
