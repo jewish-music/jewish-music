@@ -206,13 +206,25 @@
     var s = self.store.data;
     return self._getUid().then(function (uid) {
       if (!uid) return { error: 'Not signed in' };
+      // v1.24 (Task H): the sync doc now carries history too (sliced to
+      // 300 before push) and the theme, so a sign-in on another device
+      // restores them. Payload guard: 512 KB cap — history shrinks first,
+      // then playlists, so the push can never blow up the row.
       var doc = {
         playlists: s.playlists || [], favorites: s.favorites || {},
+        history: (s.history || []).slice(0, 300),
         settings: {
           voiceFilter: s.voiceFilter, blockVideos: s.blockVideos,
-          eqPreset: s.eqPreset
+          eqPreset: s.eqPreset, theme: s.theme || 'gold'
         }
       };
+      var MAX_SYNC_BYTES = 512 * 1024;
+      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.history.length) {
+        doc.history = doc.history.slice(0, Math.floor(doc.history.length / 2));
+      }
+      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.playlists.length > 1) {
+        doc.playlists = doc.playlists.slice(0, Math.floor(doc.playlists.length / 2));
+      }
       return self._req('POST', '/rest/v1/sync_docs?on_conflict=user_id',
         { user_id: uid, data: doc }, 'resolution=merge-duplicates');
     });
@@ -250,7 +262,7 @@
         }),
         curated: (cur || []).map(function (r) {
           return {
-            id: r.id, name: r.title,
+            id: r.id, name: r.title, description: r.description || '',
             songs: (r.items || []).map(function (it) { return (it && it.videoId) || it; }).filter(Boolean)
           };
         })
@@ -279,13 +291,67 @@
       });
   };
 
-  Api.prototype.adminCreateUser = function (u, p) {
+  // v1.24: create with locks + max devices set at create time. The admin
+  // Edge Function may or may not accept the extra fields yet (another
+  // agent is deploying it), so: try with them first; if that fails, create
+  // the plain account and then set the locks / max devices with the plain
+  // REST calls, which always work. Never fails silently — the caller gets
+  // the error to toast.
+  Api.prototype.adminCreateUser = function (u, p, opts) {
     var self = this;
-    return self._fn('create_user', { username: u, password: p, role: 'user' })
-      .then(function (r) {
-        if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not create the account' };
+    opts = opts || {};
+    var locks = opts.locks || {};
+    var dbLocks = { videos: !!locks.videos, women: !!locks.womenVoices, downloads: !!locks.downloads };
+    var maxDev = Math.max(0, parseInt(opts.maxDevices, 10) || 0);
+    var withOpts = { username: u, password: p, role: 'user', locks: dbLocks, max_devices: maxDev };
+    function ok(r) {
+      if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not create the account' };
+      return { ok: true };
+    }
+    return self._fn('create_user', withOpts).then(function (r) {
+      if (!r || !r.error) return { ok: true };
+      // The function did not take the extra fields — create plain, then
+      // configure with REST (same calls the Users tab already uses).
+      return self._fn('create_user', { username: u, password: p, role: 'user' }).then(function (r2) {
+        if (!r2 || r2.error) return ok(r2);
+        var jobs = [];
+        if (dbLocks.videos || dbLocks.women || dbLocks.downloads) jobs.push(self.adminLocks(u, locks));
+        if (maxDev) jobs.push(self.adminMaxDevices(u, maxDev));
+        if (!jobs.length) return { ok: true };
+        return Promise.all(jobs).then(function (res) {
+          for (var i = 0; i < res.length; i++) if (res[i] && res[i].error) return { error: res[i].error };
+          return { ok: true };
+        });
+      });
+    });
+  };
+
+  // v1.24: disable / enable an account (profiles.disabled — the sign-in
+  // already refuses disabled accounts). Plain REST PATCH, no Edge Function.
+  Api.prototype.adminDisableUser = function (u, disabled) {
+    var self = this;
+    return self._req('PATCH', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u),
+      { disabled: !!disabled }).then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log(disabled ? 'account_disable' : 'account_enable', u, (disabled ? 'Disabled' : 'Enabled') + ' account ' + u + '.');
         return { ok: true };
       });
+  };
+
+  // v1.24: delete an account. Deleting the auth user needs the service
+  // role, so this goes through the admin Edge Function ('delete_user').
+  // If the function is not deployed yet the call fails and the caller
+  // toasts the error — never a silent failure, never a dead button.
+  Api.prototype.adminDeleteUser = function (u) {
+    var self = this;
+    return self._userIdByName(u).then(function (id) {
+      if (!id) return { error: 'User not found' };
+      return self._fn('delete_user', { user_id: id }).then(function (r) {
+        if (!r || r.error) return { error: (r && (r.message || r.error)) || 'Could not delete the account (the admin service may not be deployed yet)' };
+        self._log('account_delete', u, 'Deleted account ' + u + '.');
+        return { ok: true };
+      });
+    });
   };
 
   // app.js passes a username; the Edge Function needs the user_id.
@@ -389,13 +455,24 @@
     var m = (o.youtubeUrl || '').match(/[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/);
     var vid = m ? (m[1] || m[2]) : '';
     if (!vid) return Promise.resolve({ error: 'Could not read a video ID from that link' });
+    // v1.24: the overlay_songs table has NO columns for voice / acapella /
+    // sefira / year (title, singer, album, kind only — see the migration),
+    // so only the known columns are posted (an unknown column would 400
+    // the whole insert). The flags are kept on the returned object and the
+    // caller stores them locally per videoId (store.songFlags) and logs
+    // them, until a migration adds the columns server-side.
     return self._req('POST', '/rest/v1/overlay_songs', {
       video_id: vid, title: o.title || 'Untitled', singer: o.artist || '',
       album: o.album || '', kind: 'song'
     }).then(function (r) {
       if (r && r.error) return { error: r.error };
-      self._log('song_add', o.title || vid, 'Added "' + (o.title || vid) + '" by ' + (o.artist || '') + '.');
-      return { ok: true };
+      var flags = [];
+      if (o.voice) flags.push('voice: ' + o.voice);
+      if (o.acapella) flags.push('acapella');
+      if (o.sefira) flags.push('sefira');
+      if (o.year) flags.push('year ' + o.year);
+      self._log('song_add', o.title || vid, 'Added "' + (o.title || vid) + '" by ' + (o.artist || '') + (flags.length ? ' (' + flags.join(', ') + ').' : '.'));
+      return { ok: true, videoId: vid, flags: { voice: o.voice || '', acapella: !!o.acapella, sefira: !!o.sefira, year: o.year || 0 } };
     });
   };
 
@@ -436,6 +513,18 @@
       });
   };
 
+  // v1.24: remove a lyrics override (the admin leaves the lyrics field
+  // blank). Deletes the lyrics_edits row so the song falls back to the
+  // bundled / lrclib lyrics again.
+  Api.prototype.adminDeleteLyrics = function (videoId) {
+    var self = this;
+    return self._req('DELETE', '/rest/v1/lyrics_edits?video_id=eq.' + encodeURIComponent(videoId)).then(function (r) {
+      if (r && r.error) return { error: r.error };
+      self._log('lyrics_delete', videoId, 'Removed the lyrics override for ' + videoId + '.');
+      return { ok: true };
+    });
+  };
+
   Api.prototype.adminCurated = function () {
     var self = this;
     return self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order')
@@ -443,7 +532,7 @@
         if (!rows || rows.error) return [];
         return rows.map(function (r) {
           return {
-            id: r.id, name: r.title,
+            id: r.id, name: r.title, description: r.description || '',
             songs: (r.items || []).map(function (it) { return (it && it.videoId) || it; }).filter(Boolean)
           };
         });
@@ -454,10 +543,22 @@
     var self = this;
     var items = (o.songs || []).map(function (id) { return { videoId: id }; });
     return self._req('POST', '/rest/v1/curated_playlists',
-      { title: o.name || 'New playlist', items: items, sort_order: 0, active: true })
+      { title: o.name || 'New playlist', description: o.description || '', items: items, sort_order: 0, active: true })
       .then(function (r) {
         if (r && r.error) return { error: r.error };
         self._log('curated_create', o.name || '', 'Created curated playlist "' + (o.name || '') + '" (' + items.length + ' songs).');
+        return { ok: true };
+      });
+  };
+
+  // v1.24: delete a curated playlist (soft-delete: active=false, so the
+  // row stays in the log instead of vanishing).
+  Api.prototype.adminDeleteCurated = function (id) {
+    var self = this;
+    return self._req('PATCH', '/rest/v1/curated_playlists?id=eq.' + encodeURIComponent(id),
+      { active: false }).then(function (r) {
+        if (r && r.error) return { error: r.error };
+        self._log('curated_delete', id, 'Deleted curated playlist ' + id + '.');
         return { ok: true };
       });
   };
