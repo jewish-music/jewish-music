@@ -1,6 +1,8 @@
 /* Jewish Music — lyrics.
    Word-by-word highlighting ONLY when synced timing exists (lrclib.net LRC).
-   Bundled lyrics.json is plain text (NO timing) -> plain display, never faked.
+   Bundled lyrics.json is plain text (NO timing) -> plain display, never faked,
+   EXCEPT entries merged from Tab in v1.24: {"t": [[ms, "line"], ...]} which
+   carry line-level timing (ms) and resolve as synced lines with no words.
    LRC format: [mm:ss.xx] line text, optionally with per-word <mm:ss.xx> tags
    (enhanced LRC). Word highlight only when word tags are present. */
 (function () {
@@ -178,14 +180,42 @@
     }).catch(function () { return null; });
   }
 
-  // Resolve lyrics for a song. Order (v1.11 — the old code only tried
-  // /api/get for synced lyrics and ignored everything else, so most songs
-  // showed "No lyrics" even though lrclib has the words):
+  // Bundled lyrics.json may hold a TIMED entry from Tab's merge:
+  // {"t": [[ms, "line text"], ...]} — line-level timing only, NOT
+  // word-by-word. Convert ms -> seconds and return it as line-level
+  // synced lyrics (words: []), which the renderer already supports.
+  // Returns the synced object, or null when the entry is not a valid
+  // timed dict. A dict merged as-is would render as "[object Object]",
+  // so plain-string entries must never fall through to the text path
+  // below — a malformed dict returns null and falls through to jyrics.
+  function parseTimedEntry(entry) {
+    if (!entry || typeof entry !== 'object' || !Array.isArray(entry.t)) return null;
+    var lines = [];
+    entry.t.forEach(function (pair) {
+      if (!Array.isArray(pair) || pair.length < 2) return;
+      var ms = Number(pair[0]);
+      var text = String(pair[1] == null ? '' : pair[1]).trim();
+      if (!isFinite(ms) || !text) return;
+      lines.push({ t: ms / 1000, text: text });
+    });
+    if (!lines.length) return null;
+    lines.sort(function (a, b) { return a.t - b.t; });
+    return { kind: 'synced', lines: lines, words: [], text: '' };
+  }
+
+  // Resolve lyrics for a song. Order (v1.24 — the ADMIN's lyrics override
+  // wins FIRST, before lrclib and before the bundled file; before v1.24
+  // it was checked at step 4, after lrclib, so a live lrclib result hid
+  // the admin's words):
+  //   0. admin override (catalog.adminLyrics, from the lyrics_edits table
+  //      via the backend overlay — set by app.js; a timed dict is parsed
+  //      the same way as a bundled timed entry, plain text is plain)
   //   1. /api/get synced lyrics
   //   2. /api/search — first result with synced lyrics
   //   3. plain lyrics — first the /api/get response (if it had plain but no
   //      synced), then the first /api/search result with plainLyrics
-  //   4. bundled lyrics.json by videoId (plain text)
+  //   4. bundled lyrics.json by videoId — timed {"t": [[ms, text], ...]}
+  //      (line-level synced) or plain text (v1.24)
   //   5. jyrics.com (plain text — last resort, only for songs nothing else has)
   //   6. none ("No lyrics" — correct when nothing anywhere has the lyrics)
   // Word-by-word highlighting ONLY for synced LRC with word tags (never
@@ -193,6 +223,17 @@
   // Returns {kind:'synced'|'plain'|'none', lines, words, text}
   function resolveLyrics(catalog, song) {
     var plainFromGet = '';
+    // Step 0 — admin override first. It lives in its own map
+    // (catalog.adminLyrics) so it is never confused with the bundled
+    // lyrics.json, which shares catalog.lyrics and stays at step 4.
+    var ov = (catalog && catalog.adminLyrics && catalog.adminLyrics[song.videoId]) || null;
+    if (ov) {
+      var timedOv = parseTimedEntry(ov);
+      if (timedOv) return Promise.resolve(timedOv);
+      if (typeof ov === 'string' && ov.trim()) {
+        return Promise.resolve({ kind: 'plain', lines: [], words: [], text: ov });
+      }
+    }
     return fetchGet(song.artist, song.title).then(function (d) {
       if (d && d.syncedLyrics) {
         var parsed = trySyncedText(d.syncedLyrics);
@@ -218,8 +259,14 @@
       });
     }).then(function (hit) {
       if (hit) return hit;
-      var text = (catalog.lyrics && catalog.lyrics[song.videoId]) || '';
-      if (text) return { kind: 'plain', lines: [], words: [], text: text };
+      var entry = (catalog.lyrics && catalog.lyrics[song.videoId]) || null;
+      if (entry) {
+        // Timed dict {"t": [[ms, text], ...]} -> line-level synced (v1.24).
+        var timed = parseTimedEntry(entry);
+        if (timed) return timed;
+        // Plain string -> plain display (never faked timing).
+        if (typeof entry === 'string') return { kind: 'plain', lines: [], words: [], text: entry };
+      }
       return fetchJyrics(song.artist, song.title).then(function (jtext) {
         if (jtext) return { kind: 'plain', lines: [], words: [], text: jtext };
         return { kind: 'none', lines: [], words: [], text: '' };
@@ -235,5 +282,5 @@
     return { line: li, word: wi };
   }
 
-  window.JMLyrics = { parseLRC: parseLRC, fetchSynced: fetchSynced, fetchGet: fetchGet, fetchSearch: fetchSearch, fetchJyrics: fetchJyrics, resolveLyrics: resolveLyrics, activeAt: activeAt };
+  window.JMLyrics = { parseLRC: parseLRC, parseTimedEntry: parseTimedEntry, fetchSynced: fetchSynced, fetchGet: fetchGet, fetchSearch: fetchSearch, fetchJyrics: fetchJyrics, resolveLyrics: resolveLyrics, activeAt: activeAt };
 })();
