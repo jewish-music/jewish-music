@@ -55,8 +55,8 @@
   // in this genre yet"). Every artist is mapped to one of the 8 chips at
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
-  // else Nigunim (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasunah', 'Nigunim', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids'];
+  // else Chasidish (the most common genre) so NO genre is ever empty.
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
@@ -65,7 +65,12 @@
     if (/\byiddish\b/.test(t)) return 'Yiddish';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
     if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
-    if (/\b(nigun|niggun|nigunim)\b/.test(t)) return 'Nigunim';
+    // NO nigun check here: 'nigun' appears in almost every Hasidic
+    // artist's songs, and mapping it to Chasidish let it override the
+    // explicit Bands -> Chasunah and Sephardi -> Israeli style labels
+    // below (Hamenagnim, Pharaoh's Daughter and four Sephardi singers
+    // landed in Chasidish). Artists with no other signal fall through
+    // to the Chasidish default in assignGenre anyway.
     return null;
   }
   function assignGenre(a) {
@@ -85,7 +90,7 @@
     if (g) return g;
     if (a.g === 'Bands') return 'Chasunah';
     if (a.g === 'Sephardi') return 'Israeli';
-    return 'Nigunim';
+    return 'Chasidish';
   }
 
   function Catalog() {
@@ -112,7 +117,10 @@
       // img onerror fallback never fires and the singer shows the blue
       // icon. Swap it (and a missing thumb) for the singer's own video
       // thumbnail — the best real image available.
-      var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1 };
+      // '8thday': the channel avatar on file is the WRONG band — the
+      // 1970s funk group called The 8th Day, not the Jewish band — so
+      // its circle shows the funk band's photo. Use a video thumbnail.
+      var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1, '8thday': 1 };
       self.artists.forEach(function (a) {
         if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
           var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
