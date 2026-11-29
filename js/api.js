@@ -92,6 +92,10 @@
   Api.prototype.signup = function (u, p) {
     var self = this;
     if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
+    // Trim both: a phone keyboard easily leaves a trailing space in the
+    // password field (invisible on screen) and that space makes the
+    // password wrong — 'Invalid login credentials' with the right password.
+    u = (u || '').trim(); p = (p || '').trim();
     return fetch(self.base() + '/auth/v1/signup', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
@@ -110,6 +114,7 @@
   Api.prototype.changePassword = function (newPass) {
     var self = this;
     if (!self._token) return Promise.resolve({ error: 'Not signed in' });
+    newPass = (newPass || '').trim();
     return fetch(self.base() + '/auth/v1/user', {
       method: 'PUT',
       headers: { 'apikey': self.key(), 'Authorization': 'Bearer ' + self._token, 'Content-Type': 'application/json' },
@@ -125,6 +130,9 @@
   Api.prototype.signin = function (u, p) {
     var self = this;
     if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
+    // Trim both (see signup): a trailing space from the phone keyboard
+    // in the password field is invisible but makes the password wrong.
+    u = (u || '').trim(); p = (p || '').trim();
     return fetch(self.base() + '/auth/v1/token?grant_type=password', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
