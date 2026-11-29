@@ -65,7 +65,7 @@ header #menubtn svg{stroke-width:2.6}
    app. With min-height:0, main shrinks to the space left by the header
    and scrolls internally, so the header stays put and the page ends
    right after the Albums. */
-main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;scrollbar-width:none}
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;padding-top:env(safe-area-inset-top);scrollbar-width:none}
 .screen{display:none}
 .screen.active{display:block;animation:fade .18s ease}
 @keyframes fade{from{opacity:.4}to{opacity:1}}
