@@ -73,8 +73,13 @@
     // to the Chasidish default in assignGenre anyway.
     return null;
   }
+  // Yiddish rule (his call): ANY Yiddish song puts the singer in Yiddish,
+  // even if they sing in another language. Yiddish-ONLY words here — a
+  // word that could be Hebrew does NOT count (no shabbos, torah, baruch,
+  // shalom, etc.). The alphabet/script means nothing: a title in Hebrew
+  // letters can be Hebrew or Yiddish, so only the WORD counts.
+  var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
   function assignGenre(a) {
-    if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     // Acapella is an ARTIST property, not a song property: only the
     // artist name / hint (or a Choirs style) makes an artist an acapella
     // artist. A song title like "(Acapella Version)" must NOT reclassify
@@ -86,6 +91,14 @@
     if (a.g === 'Choirs') return 'Acapella';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
+    // Yiddish takes priority over the raw label and the other keyword
+    // genres below: one Yiddish-only word in any song title (or the
+    // name/hint) and the singer is Yiddish, even if the data labels
+    // them American / Israeli / Chazzanut / Kids. Acapella above stays
+    // first (it is a style, not a language, and moving acapella choirs
+    // out would break the Acapella genre).
+    if (YIDDISH_RE.test(hay)) return 'Yiddish';
+    if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
     if (a.g === 'Bands') return 'Chasunah';
