@@ -836,7 +836,6 @@
       // pick from 2026-11-25), not Tab's gold music-note-in-circle logo.
       '<img class="home-logo" src="icons/icon-512.png" alt="Jewish Music">' +
       '<span class="home-title">Jewish Music</span>' +
-      '<span style="flex:1"></span>' +
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
       '<button class="home-icbtn" data-action="toggle-drawer" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
       (u
@@ -959,19 +958,11 @@
     // that genre. Styles that duplicate a mood are folded into the one
     // name (Bands->Chasunah, Choirs->Acapella, Sephardi->Israeli,
     // Hasidic/Nigunim and Soul & Carlebach under Chasidish). 'Hasidic'
-    // is shown as 'Chasidish'. Tiles below go to the genre pages.
-    var genreColors = {
-      'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
-      'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
-      'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
-      'Nigunim': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e']
-    };
-    var gCounts = {};
-    c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).forEach(function (sg) { var gg = (c.byId[sg.artistId] || {}).g || 'Other'; gCounts[gg] = (gCounts[gg] || 0) + 1; });
-    var tileGenres = ['Acapella', 'Chasunah', 'Chazzanut', 'Chill', 'Israeli', 'Kids', 'Nigunim', 'Yiddish'];
+    // is shown as 'Chasidish'. The coloured tiles live ONLY on the
+    // Genres page (after the arrow), not on Home.
     // 'Israeli' is both a style and a mood (100% overlap) — the single
     // chip filters Home (so 'All' stays there to go back); the Israeli
-    // genre page is still one tap away on the tiles below.
+    // genre page is one tap away via the Genres arrow.
     var keepStyles = ['All', 'Hasidic', 'American', 'Women', 'Israeli'];
     var styleChips = App._homeCats().filter(function (cc) { return keepStyles.indexOf(cc) !== -1; });
     var moodChips = ['Chasunah', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'Chill'];
@@ -982,10 +973,6 @@
       }).join('') +
       moodChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
-      }).join('') + '</div>' +
-      '<div class="genre-tiles" style="margin-top:4px">' + tileGenres.map(function (g) {
-        var col = genreColors[g] || ['#4a3a34', '#2e2420'];
-        return '<button class="gtile" data-nav="list/genre/' + encodeURIComponent(g) + '" style="background:linear-gradient(135deg,' + col[0] + ',' + col[1] + ')"><span class="n">' + esc(g) + '</span><span class="c">' + (gCounts[g] || 0).toLocaleString() + ' songs</span></button>';
       }).join('') + '</div></div>';
     // v1.24: a category chip filters the page to that category's singers
     // (Tab's web app shows only the category grid then).
