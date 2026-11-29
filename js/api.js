@@ -95,7 +95,9 @@
     // Trim both: a phone keyboard easily leaves a trailing space in the
     // password field (invisible on screen) and that space makes the
     // password wrong — 'Invalid login credentials' with the right password.
-    u = (u || '').trim(); p = (p || '').trim();
+    // Lowercase the username too (see signin): "Shloime" must not make a
+    // different account from "shloime".
+    u = (u || '').trim().toLowerCase(); p = (p || '').trim();
     return fetch(self.base() + '/auth/v1/signup', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
@@ -132,7 +134,11 @@
     if (!self.connected()) return Promise.resolve({ error: 'Backend not connected yet' });
     // Trim both (see signup): a trailing space from the phone keyboard
     // in the password field is invisible but makes the password wrong.
-    u = (u || '').trim(); p = (p || '').trim();
+    // Lowercase the username too: typing "Shloime" made the email
+    // "Shloime@jm-users.local", which does not match the account
+    // "shloime@jm-users.local" — so sign-in failed even with the
+    // right password.
+    u = (u || '').trim().toLowerCase(); p = (p || '').trim();
     return fetch(self.base() + '/auth/v1/token?grant_type=password', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
