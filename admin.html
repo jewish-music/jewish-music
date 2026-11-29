@@ -66,8 +66,8 @@
 <script src="js/lyrics.js"></script>
 <script src="js/player-web.js"></script>
 <script src="js/player.js"></script>
-<script>window.JM_ADMIN_APP = true;</script>
+<script>window.JM_ADMIN_APP = true; if(!location.hash || location.hash === "#/home") location.hash = "#/admin";</script>
 <script src="js/app.js"></script>
-<script>window.addEventListener("DOMContentLoaded",function(){if(!location.hash)location.hash="#/admin";});</script>
+<script>window.addEventListener("DOMContentLoaded",function(){if(!location.hash || location.hash === "#/home")location.hash="#/admin";});</script>
 </body>
 </html>
