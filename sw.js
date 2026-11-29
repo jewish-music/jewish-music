@@ -1,10 +1,10 @@
-// Jewish Music — service worker (v1.24).
+// Jewish Music — service worker (v1.25).
 // Offline cache for the GitHub Pages web app. No push, no background sync,
 // no Cloudflare. Served over https only; the APK's bundled file:// copy
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v124';
+var CACHE = 'jm-v125';
 
 var DATA_URLS = [
   'data/music.json',
