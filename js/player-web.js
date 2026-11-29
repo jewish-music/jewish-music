@@ -28,7 +28,33 @@
     // at; _loadedVideoId is the video the live player last loaded.
     this._lastPos = 0; this._loadedVideoId = null; this._resumePos = 0;
     this._loadAPI();
+    this._setupMediaSession();
   }
+  // Media Session API (web apps — iPhone / PC): the song shows on the
+  // lock screen and in the system media controls, with play / pause /
+  // next / previous. Guarded — the Android WebView may not have it, and
+  // the native player already reports to the system itself.
+  WebPlayer.prototype._setupMediaSession = function () {
+    var self = this;
+    try {
+      if (!('mediaSession' in navigator) || !navigator.mediaSession) return;
+      navigator.mediaSession.setActionHandler('play', function () { self.resume(); });
+      navigator.mediaSession.setActionHandler('pause', function () { self.pause(); });
+      navigator.mediaSession.setActionHandler('previoustrack', function () { self.prev(); });
+      navigator.mediaSession.setActionHandler('nexttrack', function () { self.next(); });
+    } catch (e) { /* Media Session not supported — ignore */ }
+  };
+  WebPlayer.prototype._updateMediaSession = function () {
+    try {
+      if (!('mediaSession' in navigator) || !navigator.mediaSession || !this.current) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: this.current.title || 'Jewish Music',
+        artist: this.current.artist || '',
+        album: this.current.album || '',
+        artwork: [{ src: 'https://i.ytimg.com/vi/' + this.current.videoId + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
+      });
+    } catch (e) { /* ignore */ }
+  };
   WebPlayer.prototype._loadAPI = function () {
     var self = this;
     if (window.YT && window.YT.Player) { this._create(); return; }
@@ -130,7 +156,7 @@
     this._loadedVideoId = videoId;
     if (start > 0) this.player.loadVideoById(videoId, start);
     else this.player.loadVideoById(videoId);
-    if (isNew) this._emit('track', {});
+    if (isNew) { this._emit('track', {}); this._updateMediaSession(); }
     this._emit('state', { playing: true });
   };
   WebPlayer.prototype.playQueue = function (list, index) {
