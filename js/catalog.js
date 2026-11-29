@@ -37,6 +37,28 @@
     return chain;
   }
 
+  // Yiddish overrides (his Yes/No taps on the checklist page): artistId ->
+  // is_yiddish. Loaded from Supabase at boot; {} when offline or the
+  // table does not exist yet, so the auto rule above is the fallback.
+  var YIDDISH_OVERRIDES = {};
+  function fetchYiddishOverrides() {
+    try {
+      var cfg = (typeof window !== 'undefined' && window.JM_CONFIG) || {};
+      var base = cfg.BACKEND_URL || '', key = cfg.SUPABASE_ANON_KEY || '';
+      if (!base || !key) return Promise.resolve({});
+      return fetch(base + '/rest/v1/yiddish_overrides?select=artist_id,is_yiddish', {
+        headers: { 'apikey': key, 'Authorization': 'Bearer ' + key }
+      }).then(function (r) {
+        if (!r.ok) return {};
+        return r.json().then(function (rows) {
+          var m = {};
+          (rows || []).forEach(function (row) { m[row.artist_id] = !!row.is_yiddish; });
+          return m;
+        });
+      }).catch(function () { return {}; });
+    } catch (e) { return Promise.resolve({}); }
+  }
+
   function songObj(artist, s) {
     return {
       id: s[0], videoId: s[0], title: s[1], duration: s[2] || 0,
@@ -80,6 +102,12 @@
   // letters can be Hebrew or Yiddish, so only the WORD counts.
   var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
   function assignGenre(a) {
+    // Checklist override wins over everything: his Yes/No tap for this
+    // singer. Yes -> Yiddish. No -> the genre WITHOUT the Yiddish rule
+    // (fall through to the raw label / keyword scan / default below).
+    var ov = YIDDISH_OVERRIDES[a.id];
+    if (ov === true) return 'Yiddish';
+    var skipYiddish = (ov === false);
     // Acapella is an ARTIST property, not a song property: only the
     // artist name / hint (or a Choirs style) makes an artist an acapella
     // artist. A song title like "(Acapella Version)" must NOT reclassify
@@ -96,8 +124,9 @@
     // name/hint) and the singer is Yiddish, even if the data labels
     // them American / Israeli / Chazzanut / Kids. Acapella above stays
     // first (it is a style, not a language, and moving acapella choirs
-    // out would break the Acapella genre).
-    if (YIDDISH_RE.test(hay)) return 'Yiddish';
+    // out would break the Acapella genre). Skipped when he tapped No
+    // on the checklist for this singer.
+    if (!skipYiddish && YIDDISH_RE.test(hay)) return 'Yiddish';
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
@@ -119,10 +148,12 @@
   Catalog.prototype.load = function () {
     var self = this;
     return Promise.all([
-      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('lyrics.json')
+      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('lyrics.json'),
+      fetchYiddishOverrides()
     ]).then(function (res) {
       var men = res[0], women = res[1];
       self.lyrics = res[2] || {};
+      YIDDISH_OVERRIDES = res[3] || {};
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
       // A channel that never set a photo gets YouTube's generic blue
