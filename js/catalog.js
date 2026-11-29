@@ -107,6 +107,18 @@
       self.lyrics = res[2] || {};
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
+      // A channel that never set a photo gets YouTube's generic blue
+      // person as its avatar (a.thumb) — it loads fine (HTTP 200), so the
+      // img onerror fallback never fires and the singer shows the blue
+      // icon. Swap it (and a missing thumb) for the singer's own video
+      // thumbnail — the best real image available.
+      var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1 };
+      self.artists.forEach(function (a) {
+        if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
+          var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
+          if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+        }
+      });
       self.artists.forEach(function (a) {
         self.byId[a.id] = a;
         a.g = assignGenre(a); // v1.15: every artist gets one of the 8 Home genre chips
@@ -222,11 +234,17 @@
   };
   Catalog.prototype.visibleSongs = function (voiceFilter, hiddenIds, hiddenSingers) {
     var self = this;
+    // Dedupe by videoId: the same song can be listed under two artists
+    // (a duet, or the same song in music.json and women.json), which put
+    // it in this.songs twice and doubled it in genre Songs lists.
+    var seen = {};
     return this.songs.filter(function (s) {
       if (voiceFilter === 'hide-women' && hasWomensVoice(s.sex)) return false;
       if (hiddenIds && hiddenIds[s.videoId]) return false;
       if (isHiddenSinger(s.artist, hiddenSingers)) return false;
       if (!self._passesAcapella(s)) return false;
+      if (seen[s.videoId]) return false;
+      seen[s.videoId] = true;
       return true;
     });
   };
