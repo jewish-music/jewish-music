@@ -765,12 +765,11 @@
   /* ---------- Home top (v1.24, Task C — Tab's WEB app look) ----------
      Gold music-note-in-circle logo + "Jewish Music" + search icon in a
      circle + gold-outlined Sign In pill (username when signed in);
-     Music/Videos as gold pills; genre filter chips (Tab's
-     ANDROID_CATEGORIES, see App.artistStyle for the mapping). The mood
-     genres (Chasunah, Nigunim, Chill, ...) are NOT replaced — they stay
-     as the Genres section on the All view and on list/genres. No bottom
+     Music/Videos as gold pills. The genre chips live in the Genres
+     section below (both rows: the category filter chips AND the mood
+     chips) — they are NOT a separate row above Genres. No bottom
      nav bar — the drawer stays the navigation (since v1.18). */
-  function homeTopHTML(withCats) {
+  function homeTopHTML() {
     var u = App.store.get('user');
     var h = '<div class="home-top">' +
       '<div class="home-head">' +
@@ -788,11 +787,6 @@
       '<button class="mode-pill' + (App.homeTab === 'music' ? ' on' : '') + '" data-action="home-tab" data-tab="music">♪ Music</button>' +
       (App.store.get('blockVideos') ? '' : '<button class="mode-pill' + (App.homeTab === 'video' ? ' on' : '') + '" data-action="home-tab" data-tab="video">▷ Videos</button>') +
       '</div>';
-    if (withCats) {
-      h += '<div class="catchips">' + App._homeCats().map(function (cat) {
-        return '<button class="catchip' + (App.homeCat === cat ? ' on' : '') + '" data-action="home-cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
-      }).join('') + '</div>';
-    }
     return h + '</div>';
   }
 
@@ -900,13 +894,20 @@
     var h = '';
     if (banner) h += '<div class="banner"><b>Announcement</b>' + esc(banner) + '</div>';
     h += updateBannerHTML();
-    h += homeTopHTML(true);
+    h += homeTopHTML();
+    // Genres section — ALWAYS shown, with BOTH chip rows in it: the
+    // category filter chips (All, Hasidic, American, Israeli, ...) and
+    // the mood chips (Chasunah, Nigunim, Chill, ...). Tapping a filter
+    // chip filters this page; tapping a mood chip opens that genre.
+    h += '<div class="sec">' + secHead('Genres', 'list/genres') +
+      '<div class="catchips">' + App._homeCats().map(function (cat) {
+        return '<button class="catchip' + (App.homeCat === cat ? ' on' : '') + '" data-action="home-cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="chips">' + genres.map(function (g) { return '<button class="chip" data-nav="list/genre/' + encodeURIComponent(g) + '"><span class="ic">♪</span>' + esc(g) + '</button>'; }).join('') + '</div></div>';
     // v1.24: a category chip filters the page to that category's singers
     // (Tab's web app shows only the category grid then).
     if (App.homeCat !== 'All') return h + homeCatHTML();
     // v1.18: Genres is the FIRST thing on Home, before Smart Mixes.
-    h += '<div class="sec">' + secHead('Genres', 'list/genres') +
-      '<div class="chips">' + genres.map(function (g) { return '<button class="chip" data-nav="list/genre/' + encodeURIComponent(g) + '"><span class="ic">♪</span>' + esc(g) + '</button>'; }).join('') + '</div></div>';
     h += '<div class="sec">' + secHead('Smart Mixes For You', 'list/mixes') +
       rowX(mixes.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
     if (curated.length) {
@@ -957,7 +958,7 @@
     // v1.24: same Home top as Music (logo, Sign In pill, gold pills) — the
     // category chips live on the Music tab only (the recording shows the
     // Videos content starting directly with "Featured Videos").
-    var h = updateBannerHTML() + homeTopHTML(false);
+    var h = updateBannerHTML() + homeTopHTML();
     // v1.24 (Task C, Videos tab — from his screen recording): Featured
     // Videos, Latest Video Releases, Top Video Artists. Each section has
     // the → arrow in its header; tapping a video plays it in video mode.
