@@ -64,6 +64,9 @@
     if (present['Kids']) out.push('Kids');
     return out;
   };
+  // Display label for a category: 'Hasidic' is shown as 'Chasidish'.
+  // The internal key stays 'Hasidic' (it is a data value in music.json).
+  function catLabel(c) { return c === 'Hasidic' ? 'Chasidish' : c; }
   App._loadArtistStyles = function () {
     // Accepts either a text body or a parsed JSON body — the test fetch
     // stub only implements .json(), a real fetch has both.
@@ -214,8 +217,9 @@
       '<span class="s" style="display:block">' + esc(song.artist) + (song.year ? ' • ' + song.year : '') + '</span></button></div>';
   }
   function artistCard(a) {
+    // No ring around the photo — plain circle only.
     return '<div class="acard"><button style="width:100%" data-singer="' + esc(a.id) + '">' +
-      '<span class="ring"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"></span>' +
+      '<img class="acirc" loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'">' +
       '<span class="n" style="display:block">' + esc(a.n) + '</span></button></div>';
   }
   function secHead(title, listRoute) {
@@ -247,6 +251,11 @@
   window.JMUI = { isHome: function () { return App.isHome(); } };
 
   App.go = function (hash) {
+    // Contextual search: remember where the user came from when they tap
+    // Search, so the search looks in that page (Settings searches settings).
+    if ((hash === 'search' || hash === '#/search') && App.route !== 'search') {
+      App._searchFrom = { route: App.route, arg: App.routeArg ? App.routeArg.slice() : [] };
+    }
     if (location.hash === '#' + hash) { App.render(); return; }
     location.hash = hash; // hashchange -> render
   };
@@ -312,6 +321,13 @@
       location.hash = '#/settings';
       return;
     }
+    // Contextual search: remember where the user came from when entering
+    // Search, so it searches that page (Settings searches settings).
+    // Captured here (not only in App.go) so direct hash navigation and
+    // the drawer also carry the context.
+    if (p.route === 'search' && App.route && App.route !== 'search') {
+      App._searchFrom = { route: App.route, arg: App.routeArg ? App.routeArg.slice() : [] };
+    }
     App.route = p.route; App.routeArg = p.arg;
     // v1.22: entering Search starts fresh — the old query is cleared, not
     // restored, so leaving and coming back shows an empty search box.
@@ -322,6 +338,12 @@
     saveScroll();
     if (App.historyStack[App.historyStack.length - 1] !== key) App.historyStack.push(key);
     if (App.historyStack.length > 30) App.historyStack.shift();
+    // No top bar anymore (the Home bar is gone) — sub-pages show a slim
+    // back row instead; the back button lives there.
+    var bb = $('#backbar');
+    if (bb) bb.classList.toggle('show', p.route !== 'home');
+    // admin.html still has its own header (title + back + search + menu):
+    // keep those working there. index.html has no #title anymore, so guard.
     var titles = {
       home: 'Home', search: 'Search', library: 'Library', playlists: 'Playlists',
       favorites: 'Favorites', downloads: 'Downloads', settings: 'Settings',
@@ -330,18 +352,16 @@
       sources: 'Stream sources', signin: 'Sign In', admin: 'Admin Panel',
       activity: 'Activity', playlist: 'Playlist'
     };
-    $('#title').textContent = titles[p.route] || 'Jewish Music';
-    $('#backbtn').classList.toggle('show', p.route !== 'home');
+    var ttl = $('#title'); if (ttl) ttl.textContent = titles[p.route] || 'Jewish Music';
+    var bbtn = $('#backbtn'); if (bbtn) bbtn.classList.toggle('show', p.route !== 'home');
+    // v1.20: no search or menu buttons on the Admin Panel.
+    var sb = $('#searchbtn'), mb = $('#menubtn');
+    if (sb) sb.classList.toggle('hide', p.route === 'admin');
+    if (mb) mb.classList.toggle('hide', p.route === 'admin');
     // v1.23: Now Playing fills the screen — the mini-player pill is hidden
     // here, so the 110px bottom padding reserved for it is dropped and the
     // photo grows to fill the space instead of leaving empty room below.
     $('#screen').classList.toggle('np', p.route === 'nowplaying');
-    // v1.20 (fix): no search or menu buttons on the Admin Panel — he asked
-    // for them to be taken off there (they were the two icons at the top
-    // right of the Admin Panel). The back arrow stays.
-    var sb = $('#searchbtn'), mb = $('#menubtn');
-    if (sb) sb.classList.toggle('hide', p.route === 'admin');
-    if (mb) mb.classList.toggle('hide', p.route === 'admin');
     // v1.18: the bottom nav bar is gone — the drawer holds the nav.
     // Highlight Home in the drawer when on Home, and show the account status.
     document.querySelectorAll('#drawer .drawer-item').forEach(function (b) {
@@ -357,7 +377,11 @@
     var fn = Screens[p.route] || Screens.home;
     main.innerHTML = fn(p.arg);
     // Back restores the saved position; forward (and first load) starts at the top.
-    if (App._navBack) restoreScroll(key); else main.scrollTop = 0;
+    // A re-render of the SAME screen (e.g. a Settings toggle) keeps the scroll
+    // position instead of jumping back to the top.
+    if (App._navBack) restoreScroll(key);
+    else if (key === App._currentKey) restoreScroll(key);
+    else main.scrollTop = 0;
     App._navBack = false;
     App._currentKey = key;
     updateToTop();
@@ -379,6 +403,30 @@
         });
         if (App.searchQ) inp.focus();
       }
+    }
+    // Contextual search: jump to + highlight the setting the user picked.
+    if (route === 'settings' && App._highlightSetting) {
+      (function () {
+        var hs = App._highlightSetting; App._highlightSetting = null;
+        var el = null;
+        if (hs.key) {
+          el = document.querySelector('[data-setting="' + hs.key + '"]') ||
+               document.querySelector('[data-setting-select="' + hs.key + '"]') ||
+               document.querySelector('[data-setting-range="' + hs.key + '"]');
+        }
+        if (!el && hs.label) {
+          var labels = document.querySelectorAll('.setting-label');
+          for (var i = 0; i < labels.length; i++) {
+            if (labels[i].textContent.trim() === hs.label) { el = labels[i]; break; }
+          }
+        }
+        if (!el) return;
+        var row = el.closest ? el.closest('.setting-row') : null;
+        if (!row) return;
+        row.classList.add('flash');
+        row.scrollIntoView({ block: 'center' });
+        setTimeout(function () { row.classList.remove('flash'); }, 1800);
+      })();
     }
     // v1.18: Singers page search — filters the artists live as you type.
     if (route === 'list' && arg && arg[0] === 'singers') {
@@ -476,6 +524,16 @@
     document.getElementById('app').appendChild(d);
   }
   function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
+  // Sleep timer sheet — shared by the Now Playing moon button and the
+  // Settings-search result (Sleep Timer is not a Settings row).
+  function openSleepMenu() {
+    // v1.24: "End of current song" (min -1) joins the minute options.
+    showSheet('<h3 style="margin-bottom:10px">Sleep timer</h3><div class="sleepopts">' +
+      [0, 15, 30, 45, 60, 90].map(function (m) {
+        return '<button class="' + (App.store.get('sleepTimer') === m ? 'on' : '') + '" data-action="sleep" data-min="' + m + '">' + (m === 0 ? 'Off' : m + ' min') + '</button>';
+      }).join('') +
+      '<button class="' + (App.store.get('sleepTimer') === -1 ? 'on' : '') + '" data-action="sleep" data-min="-1">End of current song</button></div>');
+  }
 
   // v1.18: side drawer (replaces the bottom nav bar). Opened by the
   // hamburger; closes when an item is tapped, the backdrop is tapped,
@@ -503,6 +561,7 @@
   }
 
   function handleAction(action, d) {
+    if (action === 'toggle-drawer') { var dr = $('#drawer'); if (dr && dr.classList.contains('open')) hideDrawer(); else openDrawer(); return; }
     if (action === 'close-sheet') { hideSheet(); return; }
     if (action === 'fav') {
       var on = App.store.toggleFav(d.song);
@@ -779,6 +838,7 @@
       '<span class="home-title">Jewish Music</span>' +
       '<span style="flex:1"></span>' +
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
+      '<button class="home-icbtn" data-action="toggle-drawer" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
       (u
         ? '<button class="signin-pill signed" data-nav="account">' + esc(u.username) + '</button>'
         : '<button class="signin-pill" data-nav="signin">Sign In</button>') +
@@ -796,9 +856,9 @@
     var cat = App.homeCat;
     var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'))
       .filter(function (a) { return App.artistStyle(a) === cat; });
-    var h = '<div class="sec-head" style="margin-top:6px"><h2>' + esc(cat) + '</h2><span style="color:var(--muted);font-size:14px">' + artists.length + ' singers</span></div>';
+    var h = '<div class="sec-head" style="margin-top:6px"><h2>' + esc(catLabel(cat)) + '</h2><span style="color:var(--muted);font-size:14px">' + artists.length + ' singers</span></div>';
     if (!artists.length) {
-      h += '<div class="empty">No singers in ' + esc(cat) + ' right now.</div>';
+      h += '<div class="empty">No singers in ' + esc(catLabel(cat)) + ' right now.</div>';
     } else {
       h += '<div class="singers-grid">' + artists.map(function (a) {
         return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
@@ -890,20 +950,43 @@
     var artists = c.visibleArtists(vf, App.store.get('hiddenArtists')).slice(0, 20);
     var curated = st.get('curated') || [];
     var hist = (st.get('history') || []).slice(0, 8).map(function (hh) { return c.songById(hh.videoId); }).filter(Boolean);
-    var genres = ['Chasunah', 'Nigunim', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids'];
     var h = '';
     if (banner) h += '<div class="banner"><b>Announcement</b>' + esc(banner) + '</div>';
     h += updateBannerHTML();
     h += homeTopHTML();
-    // Genres section — ALWAYS shown, with BOTH chip rows in it: the
-    // category filter chips (All, Hasidic, American, Israeli, ...) and
-    // the mood chips (Chasunah, Nigunim, Chill, ...). Tapping a filter
-    // chip filters this page; tapping a mood chip opens that genre.
+    // Genres section — ONE combined chip row, no duplicate names, no
+    // music-note prefix. Style chips filter this page; mood chips open
+    // that genre. Styles that duplicate a mood are folded into the one
+    // name (Bands->Chasunah, Choirs->Acapella, Sephardi->Israeli,
+    // Hasidic/Nigunim and Soul & Carlebach under Chasidish). 'Hasidic'
+    // is shown as 'Chasidish'. Tiles below go to the genre pages.
+    var genreColors = {
+      'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
+      'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
+      'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
+      'Nigunim': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e']
+    };
+    var gCounts = {};
+    c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).forEach(function (sg) { var gg = (c.byId[sg.artistId] || {}).g || 'Other'; gCounts[gg] = (gCounts[gg] || 0) + 1; });
+    var tileGenres = ['Acapella', 'Chasunah', 'Chazzanut', 'Chill', 'Israeli', 'Kids', 'Nigunim', 'Yiddish'];
+    // 'Israeli' is both a style and a mood (100% overlap) — the single
+    // chip filters Home (so 'All' stays there to go back); the Israeli
+    // genre page is still one tap away on the tiles below.
+    var keepStyles = ['All', 'Hasidic', 'American', 'Women', 'Israeli'];
+    var styleChips = App._homeCats().filter(function (cc) { return keepStyles.indexOf(cc) !== -1; });
+    var moodChips = ['Chasunah', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'Chill'];
     h += '<div class="sec">' + secHead('Genres', 'list/genres') +
-      '<div class="catchips">' + App._homeCats().map(function (cat) {
-        return '<button class="catchip' + (App.homeCat === cat ? ' on' : '') + '" data-action="home-cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
+      '<div class="catchips">' +
+      styleChips.map(function (cat) {
+        return '<button class="catchip' + (App.homeCat === cat ? ' on' : '') + '" data-action="home-cat" data-cat="' + esc(cat) + '">' + esc(catLabel(cat)) + '</button>';
+      }).join('') +
+      moodChips.map(function (g) {
+        return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div>' +
-      '<div class="chips">' + genres.map(function (g) { return '<button class="chip" data-nav="list/genre/' + encodeURIComponent(g) + '"><span class="ic">♪</span>' + esc(g) + '</button>'; }).join('') + '</div></div>';
+      '<div class="genre-tiles" style="margin-top:4px">' + tileGenres.map(function (g) {
+        var col = genreColors[g] || ['#4a3a34', '#2e2420'];
+        return '<button class="gtile" data-nav="list/genre/' + encodeURIComponent(g) + '" style="background:linear-gradient(135deg,' + col[0] + ',' + col[1] + ')"><span class="n">' + esc(g) + '</span><span class="c">' + (gCounts[g] || 0).toLocaleString() + ' songs</span></button>';
+      }).join('') + '</div></div>';
     // v1.24: a category chip filters the page to that category's singers
     // (Tab's web app shows only the category grid then).
     if (App.homeCat !== 'All') return h + homeCatHTML();
@@ -1202,7 +1285,88 @@
       '<button class="setrow" data-singer="' + esc(artistId) + '"><span class="mid"><span class="t">View artist</span></span></button>');
   }
 
+  // Searchable settings index (for contextual search from Settings).
+  // key = the control key (toggle/select/range) used to scroll to the row.
+  var SETTINGS_INDEX = [
+    { label: 'Auto-Queue Similar Songs', sub: 'Keep music playing automatically when a list ends', group: 'Playback & Audio', key: 'autoQueue' },
+    { label: 'Data Saver Mode', sub: 'Saves cellular data', group: 'Playback & Audio', key: 'dataSaver' },
+    { label: 'Playback Speed', sub: 'Current speed', group: 'Playback & Audio', key: 'playbackSpeed' },
+    { label: 'Volume leveling', sub: 'Every song plays at the same loudness', group: 'Playback & Audio', key: 'volumeLeveling' },
+    { label: 'Gapless playback', sub: 'No space between songs', group: 'Playback & Audio', key: 'gapless' },
+    { label: 'Mono audio', sub: 'Merge left and right', group: 'Playback & Audio', key: 'monoAudio' },
+    { label: 'Auto-pause on disconnect', sub: 'Pause when Bluetooth / headphones disconnect', group: 'Playback & Audio', key: 'autoPauseDisconnect' },
+    { label: 'Crossfade', sub: 'Blend songs into each other', group: 'Playback & Audio', key: 'crossfade' },
+    { label: 'Left / Right balance', sub: 'Shift volume left or right', group: 'Playback & Audio', key: 'balance' },
+    { label: 'Audio & Equalizer', sub: 'Presets, custom sliders', group: 'Playback & Audio', nav: 'eq' },
+    { label: 'Stream sources', sub: 'WEB_REMIX, TVHTML5, visionOS', group: 'Playback & Audio', nav: 'sources' },
+    { label: 'Sefira / Acapella Only', sub: 'Show vocal & acapella tracks only', group: 'Kosher Filters & PIN Locks', key: 'acapellaOnly' },
+    { label: "Women & Mixed Voices", sub: 'Women’s voices filter', group: 'Kosher Filters & PIN Locks', key: 'voiceFilterToggle' },
+    { label: 'Block Videos', sub: 'Hide the Videos tab and play audio only', group: 'Kosher Filters & PIN Locks', key: 'blockVideos' },
+    { label: 'Change Filter PIN', sub: 'PIN for changing filters', group: 'Kosher Filters & PIN Locks', key: 'pin-setup' },
+    { label: 'Theme', sub: 'Dark Gold, Pure Black, Midnight', group: 'Appearance', key: 'theme' },
+    { label: 'Wi-Fi Audio Quality', sub: 'Stream quality on Wi-Fi', group: 'Streaming, Data & Storage', key: 'audioQualityWifi' },
+    { label: 'Mobile Data Audio Quality', sub: 'Stream quality on mobile data', group: 'Streaming, Data & Storage', key: 'audioQualityMobile' },
+    { label: 'Default Video Quality', sub: 'Quality when a video plays', group: 'Streaming, Data & Storage', key: 'videoQuality' },
+    { label: 'Offline-only mode', sub: 'Show just downloaded songs', group: 'Streaming, Data & Storage', key: 'offlineOnly' },
+    { label: 'Wi-Fi-only downloads', sub: 'Downloads wait for Wi-Fi', group: 'Streaming, Data & Storage', key: 'wifiOnlyDownloads' },
+    { label: 'Storage & Cache', sub: 'Downloads, storage, clear cache', group: 'Streaming, Data & Storage', key: 'clear-cache' },
+    { label: 'Double-Tap Headset Button', sub: 'What a double-tap on the headset does', group: 'Headphones, Car & Screen', key: 'headsetDoubleTap' },
+    { label: 'Triple-Tap Headset Button', sub: 'What a triple-tap on the headset does', group: 'Headphones, Car & Screen', key: 'headsetTripleTap' },
+    { label: 'Android Auto', sub: 'Car', group: 'Headphones, Car & Screen', key: 'android-auto' },
+    { label: 'Keep Screen Awake', sub: 'Prevent screen dimming during Lyrics or Driving', group: 'Headphones, Car & Screen', key: 'keepAwake' },
+    { label: 'Open JM Admin', sub: 'Manage accounts, locks, live songs, lyrics & banners', group: 'Admin Control Center', key: 'open-admin' },
+    { label: 'Check for updates & refresh catalog', sub: 'Check for a new app version', group: 'App & Updates', key: 'check-updates' },
+    { label: 'Change password', sub: 'Set a new password', group: 'Account & Cloud Sync', key: 'changepw' },
+    // Not a Settings row, but the user searches for it from Settings —
+    // tapping it opens the sleep timer sheet (Now Playing control).
+    { label: 'Sleep Timer', sub: 'Stop playing after 15, 30, 60 min or at the end of the song', group: 'Now Playing', key: 'sleep-menu', act: 'sleep-menu' }
+  ];
+  function settingsSearchHTML(q) {
+    var needle = (q || '').trim().toLowerCase();
+    if (!needle) return '<div class="empty"><div class="big">🔍</div>Search settings — try “sleep”, “women”, “theme”, “offline”…</div>';
+    var hits = SETTINGS_INDEX.filter(function (e) {
+      return (e.label + ' ' + e.sub + ' ' + e.group).toLowerCase().indexOf(needle) !== -1;
+    });
+    if (!hits.length) return '<div class="empty">No setting matches “' + esc(q) + '”.</div>';
+    return '<div class="group"><h3>Settings</h3>' + hits.map(function (e) {
+      return '<button class="setrow" data-action="goto-setting" data-key="' + esc(e.key || '') + '" data-label="' + esc(e.label) + '" data-nav2="' + esc(e.nav || '') + '" data-act="' + esc(e.act || '') + '"><span class="mid"><span class="t">' + esc(e.label) + '</span><span class="s">' + esc(e.group) + (e.sub ? ' • ' + esc(e.sub) : '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    }).join('') + '</div>';
+  }
   function searchResultsHTML(q) {
+    // Contextual search: from Settings search settings; from a singers /
+    // albums / songs list search that list; everywhere else the global
+    // song search.
+    var from = App._searchFrom || {};
+    if (from.route === 'settings') return settingsSearchHTML(q);
+    if (from.route === 'list' && from.arg && from.arg[0] === 'singers') {
+      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search singers…</div>';
+      var sa = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
+        return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
+      }).slice(0, 20);
+      if (!sa.length) return '<div class="empty">No singer matches “' + esc(q) + '”.</div>';
+      return '<div class="group"><h3>Singers</h3>' + sa.map(function (a) {
+        return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('') + '</div>';
+    }
+    if (from.route === 'list' && from.arg && from.arg[0] === 'albums') {
+      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search albums…</div>';
+      var al = App.catalog.visibleAlbums().filter(function (x) {
+        return (x.name + ' ' + x.artist).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
+      }).slice(0, 20);
+      if (!al.length) return '<div class="empty">No album matches “' + esc(q) + '”.</div>';
+      return '<div class="group"><h3>Albums</h3>' + al.map(function (x) {
+        return '<button class="setrow" data-album="' + esc(x.artistId + '/' + x.name) + '"><img src="' + esc(x.cover) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(x.name) + '</span><span class="s">' + esc(x.artist) + ' • ' + x.count + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('') + '</div>';
+    }
+    if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'playlist', 'favorites', 'downloads', 'recently', 'singer', 'album', 'history'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
+      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search songs in this list…</div>';
+      var needle = q.trim().toLowerCase();
+      var lr = App._lastList.filter(function (sg) {
+        return ((sg.t || '') + ' ' + (sg.a || '') + ' ' + (sg.h || '')).toLowerCase().indexOf(needle) !== -1;
+      });
+      if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
+      return '<div class="group"><h3>Songs in this list (' + lr.length + ')</h3><div class="vlist">' + lr.map(function (sg) { return songRow(sg, lr, { showFav: true }); }).join('') + '</div></div>';
+    }
     if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
     var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
     App._lastList = res;
@@ -1226,7 +1390,13 @@
   Screens.search = function () {
     // v1.22: type="text" (not "search") — the browser's own little blue clear
     // x on type="search" showed next to the app's ✕ button, so there were two.
-    return '<div class="searchbar">🔍<input id="search-input" type="text" placeholder="Song, singer, or album…" autocomplete="off">' +
+    var from = App._searchFrom || {};
+    var ph = 'Song, singer, or album…';
+    if (from.route === 'settings') ph = 'Search settings…';
+    else if (from.route === 'list' && from.arg && from.arg[0] === 'singers') ph = 'Search singers…';
+    else if (from.route === 'list' && from.arg && from.arg[0] === 'albums') ph = 'Search albums…';
+    else if (from.route === 'list') ph = 'Search songs in this list…';
+    return '<div class="searchbar">🔍<input id="search-input" type="text" placeholder="' + ph + '" autocomplete="off">' +
       '<button class="clr" data-action="clear-search">✕</button></div>' +
       '<div id="search-results">' + searchResultsHTML(App.searchQ) + '</div>';
   };
@@ -1239,17 +1409,17 @@
     var plCount = st.get('playlists').length;
     var hist = st.get('history').slice(0, 8).map(function (h) { return c.songById(h.videoId); }).filter(Boolean);
     App._lastList = hist;
+    // Pills only — All Singers and All Albums are pills at the top now,
+    // and the rows below that repeated them are gone (no doubles).
+    var singerCount = c.visibleArtists(st.get('voiceFilter'), st.get('hiddenArtists')).length;
+    var albumCount = c.visibleAlbums().length;
     return '<div class="statgrid">' +
       '<button class="stat" data-nav="favorites"><span class="n">' + heartSvg(true, 20) + ' ' + favCount + '</span><span class="l" style="display:block">Favorites</span></button>' +
       '<button class="stat" data-nav="playlists"><span class="n">▤ ' + plCount + '</span><span class="l" style="display:block">Playlists</span></button>' +
       '<button class="stat" data-nav="downloads"><span class="n">⬇ ' + dlCount + '</span><span class="l" style="display:block">Downloads</span></button>' +
-      '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button></div>' +
-      '<div class="group"><h3>Library</h3>' +
-      '<button class="setrow" data-nav="favorites"><span class="ic">' + heartSvg(true, 20) + '</span><span class="mid"><span class="t">Favorites</span><span class="s">' + favCount + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      '<button class="setrow" data-nav="playlists"><span class="ic">▤</span><span class="mid"><span class="t">Playlists</span><span class="s">' + plCount + ' playlists — unlimited</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      '<button class="setrow" data-nav="downloads"><span class="ic">⬇</span><span class="mid"><span class="t">Downloads</span><span class="s">' + (st.get('offlineOnly') ? 'Offline-only mode is ON' : dlCount + ' downloaded') + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      '<button class="setrow" data-nav="list/singers"><span class="ic">♪</span><span class="mid"><span class="t">All Singers</span><span class="s">' + c.visibleArtists(st.get('voiceFilter'), st.get('hiddenArtists')).length + ' singers • ' + c.visibleSongs(st.get('voiceFilter'), st.get('hiddenSongs'), st.get('hiddenArtists')).length.toLocaleString() + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-      '<button class="setrow" data-nav="list/albums"><span class="ic">▦</span><span class="mid"><span class="t">All Albums</span><span class="s">' + c.visibleAlbums().length.toLocaleString() + ' albums</span></span><span class="chev">' + chevSvg() + '</span></button></div>' +
+      '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button>' +
+      '<button class="stat" data-nav="list/singers"><span class="n">♪ ' + singerCount + '</span><span class="l" style="display:block">All Singers</span></button>' +
+      '<button class="stat" data-nav="list/albums"><span class="n">▦ ' + albumCount.toLocaleString() + '</span><span class="l" style="display:block">All Albums</span></button></div>' +
       (hist.length ? '<div class="group"><h3>Recently Played</h3><div class="vlist">' + hist.map(function (s) { return songRow(s, hist, { showFav: true }); }).join('') + '</div></div>' : '');
   };
 
@@ -1653,7 +1823,6 @@
     var pb = '';
     pb += row('Auto-Queue Similar Songs', 'Keep music playing automatically when a list ends', toggleHTML('autoQueue', st.get('autoQueue')));
     pb += row('Data Saver Mode', 'Saves cellular data while staying crisp &amp; clear', toggleHTML('dataSaver', st.get('dataSaver')));
-    pb += row('Keep Screen Awake', 'Prevent screen dimming during Lyrics or Driving', toggleHTML('keepAwake', st.get('keepAwake')));
     pb += row('Playback Speed', 'Current: ' + esc(String(st.get('playbackSpeed') || 1)) + '×',
       sel('playbackSpeed', [{ value: 0.75, label: '0.75×' }, { value: 1, label: '1×' }, { value: 1.25, label: '1.25×' }, { value: 1.5, label: '1.5×' }], st.get('playbackSpeed')));
     pb += row('Volume leveling', 'Every song plays at the same loudness', toggleHTML('volumeLeveling', st.get('volumeLeveling')));
@@ -1713,7 +1882,7 @@
       '<button class="btn-outline" data-action="clear-cache">Clear Cache</button>');
     h += grp('Streaming, Data & Storage', ds);
 
-    // --- Headphones, Car & Screen (ours; Keep Screen Awake also here per spec) ---
+    // --- Headphones, Car & Screen (ours) ---
     var hc = '';
     hc += row('Double-Tap Headset Button', 'What a double-tap on the headset does',
       sel('headsetDoubleTap', [{ value: 'next', label: 'Next track' }, { value: 'prev', label: 'Previous track' }, { value: 'play-pause', label: 'Play / Pause' }], st.get('headsetDoubleTap')));
@@ -2033,6 +2202,15 @@
     if (!t) return;
     var a = t.dataset.action, d = t.dataset;
     if (a === 'clear-search') { App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
+    if (a === 'goto-setting') {
+      var nav2 = t.dataset.nav2, key = t.dataset.key, label = t.dataset.label;
+      if (t.dataset.act === 'sleep-menu') { openSleepMenu(); return; }
+      if (t.dataset.act) { handleAction(t.dataset.act, t.dataset); return; }
+      if (nav2) { App.go(nav2); return; }
+      App._highlightSetting = { key: key || '', label: label || '' };
+      App.go('settings');
+      return;
+    }
     // v1.18: Singers page — clear the search box, switch grid/list layout.
     if (a === 'clear-singers-search') {
       App.singersQ = '';
@@ -2061,15 +2239,7 @@
       return;
     }
     if (a === 'remove-from-playlist') { App.store.removeFromPlaylist(d.pl, d.song); App.render(); return; }
-    if (a === 'sleep-menu') {
-      // v1.24: "End of current song" (min -1) joins the minute options.
-      showSheet('<h3 style="margin-bottom:10px">Sleep timer</h3><div class="sleepopts">' +
-        [0, 15, 30, 45, 60, 90].map(function (m) {
-          return '<button class="' + (App.store.get('sleepTimer') === m ? 'on' : '') + '" data-action="sleep" data-min="' + m + '">' + (m === 0 ? 'Off' : m + ' min') + '</button>';
-        }).join('') +
-        '<button class="' + (App.store.get('sleepTimer') === -1 ? 'on' : '') + '" data-action="sleep" data-min="-1">End of current song</button></div>');
-      return;
-    }
+    if (a === 'sleep-menu') { openSleepMenu(); return; }
     if (a === 'show-quality') {
       showSheet('<h3 style="margin-bottom:10px">Video quality</h3><div class="sleepopts">' +
         ['auto', '1080p', '720p', '360p', '144p'].map(function (q) {
@@ -2531,12 +2701,19 @@
       if (k === 'videoQuality') App.player.setVideoQuality(v);
       if (k === 'audioQualityWifi' || k === 'audioQualityMobile') App.player._pushSettings();
       App.player._pushSettings();
+      var selLabel = { playbackSpeed: 'Playback Speed', crossfade: 'Crossfade',
+        videoQuality: 'Video quality', audioQualityWifi: 'Audio quality (Wi-Fi)',
+        audioQualityMobile: 'Audio quality (Mobile)',
+        headsetDoubleTap: 'Double-tap headset button', headsetTripleTap: 'Triple-tap headset button' }[k] || k;
+      var selVal = (k === 'playbackSpeed') ? (v + '×') : (k === 'crossfade' ? (v === 0 ? 'Off' : v + 's') : el.options[el.selectedIndex].textContent);
+      toast(selLabel + ': ' + selVal);
       return;
     }
     if (el.matches('[data-setting-range]')) {
       var k2 = el.dataset.settingRange;
       App.store.set(k2, parseFloat(el.value));
       if (k2 === 'balance') App.player._call('setBalance', [parseFloat(el.value)]);
+      toast('Left / Right balance: ' + el.value);
       return;
     }
     if (el.id === 'import-file' && el.files && el.files[0]) {
@@ -2602,9 +2779,25 @@
     App.render();
   }
 
+  // Human-readable names for setting toasts (fix: every setting shows a
+  // little white toast when changed, like Women's voices does).
+  var SETTING_LABELS = {
+    autoQueue: 'Auto-Queue Similar Songs', dataSaver: 'Data Saver Mode',
+    keepAwake: 'Keep Screen Awake', volumeLeveling: 'Volume leveling',
+    gapless: 'Gapless playback', monoAudio: 'Mono audio',
+    autoPauseDisconnect: 'Auto-pause on disconnect',
+    acapellaOnly: 'Acapella Only', blockVideos: 'Block Videos',
+    offlineOnly: 'Offline-only mode', wifiOnlyDownloads: 'Wi-Fi-only downloads',
+    requireLogin: 'Require Login', eqEnabled: 'Equalizer',
+    pinLockVoices: "Women's voices PIN lock", pinLockVideos: 'Block Videos PIN lock'
+  };
+  function settingToast(key, valueText) {
+    toast((SETTING_LABELS[key] || key) + ': ' + valueText);
+  }
   function applySetting(key, checked) {
     App.store.set(key, checked);
     App.player._pushSettings();
+    settingToast(key, checked ? 'on' : 'off');
     if (key === 'blockVideos' && checked) App.homeTab = 'music';
     if (key === 'offlineOnly' || key === 'blockVideos') App.render();
     // v1.16: Acapella Only actually filters now (catalog flag + re-render).
@@ -2745,13 +2938,6 @@
     App.catalog = new window.JMCatalog();
     bindMiniPlayer();
     $('#backbtn').addEventListener('click', function () { App.back(); });
-    // v1.18: hamburger opens the side drawer (the gear button is gone —
-    // Settings lives in the drawer now). Backdrop closes it.
-    var menuBtn = $('#menubtn');
-    if (menuBtn) menuBtn.addEventListener('click', function () {
-      var dr = $('#drawer');
-      if (dr && dr.classList.contains('open')) hideDrawer(); else openDrawer();
-    });
     var bd = $('#drawer-backdrop');
     if (bd) bd.addEventListener('click', hideDrawer);
     // v1.18: back-to-top — show once scrolled down, tap to jump to top.
@@ -2766,7 +2952,6 @@
     });
     var screen = $('#screen');
     if (screen) screen.addEventListener('scroll', updateToTop, { passive: true });
-    $('#searchbtn').addEventListener('click', function () { App.go('search'); });
     $('#exit-no').addEventListener('click', App.hideExit);
     $('#exit-yes').addEventListener('click', function () {
       App.hideExit();
