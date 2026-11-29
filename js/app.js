@@ -713,7 +713,7 @@
       var next = App.player.repeat === 'off' ? 'all' : (App.player.repeat === 'all' ? 'one' : 'off');
       App.player.setRepeat(next); App.renderNowPlaying(); return;
     }
-    if (action === 'toggle-mode') { App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return; }
+    if (action === 'toggle-mode') { if (App.store.get('blockVideos')) { toast('Videos are blocked'); return; } App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return; }
     if (action === 'toggle-play') { App.player.toggle(); App.renderNowPlaying(); return; }
     if (action === 'next') { App.player.next(); return; }
     if (action === 'prev') { App.player.prev(); return; }
@@ -863,7 +863,7 @@
         return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
       }).join('') + '</div>';
     }
-    h += '<button class="setrow" data-nav="list/genres" style="margin-top:18px"><span class="ic">♪</span><span class="mid"><span class="t">Browse by mood — Chasunah, Nigunim, Chill…</span><span class="s">The mood genres live here too</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    h += '<button class="setrow" data-nav="list/genres" style="margin-top:18px"><span class="ic">♪</span><span class="mid"><span class="t">Browse by mood — Chasunah, Chasidish, Chill…</span><span class="s">The mood genres live here too</span></span><span class="chev">' + chevSvg() + '</span></button>';
     return h;
   }
 
@@ -953,25 +953,15 @@
     if (banner) h += '<div class="banner"><b>Announcement</b>' + esc(banner) + '</div>';
     h += updateBannerHTML();
     h += homeTopHTML();
-    // Genres section — ONE combined chip row, no duplicate names, no
-    // music-note prefix. Style chips filter this page; mood chips open
-    // that genre. Styles that duplicate a mood are folded into the one
-    // name (Bands->Chasunah, Choirs->Acapella, Sephardi->Israeli,
-    // Hasidic/Nigunim and Soul & Carlebach under Chasidish). 'Hasidic'
-    // is shown as 'Chasidish'. The coloured tiles live ONLY on the
-    // Genres page (after the arrow), not on Home.
-    // 'Israeli' is both a style and a mood (100% overlap) — the single
-    // chip filters Home (so 'All' stays there to go back); the Israeli
-    // genre page is one tap away via the Genres arrow.
-    var keepStyles = ['All', 'Hasidic', 'American', 'Women', 'Israeli'];
-    var styleChips = App._homeCats().filter(function (cc) { return keepStyles.indexOf(cc) !== -1; });
-    var moodChips = ['Chasunah', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'Chill'];
+    // Genres section — ONE list, the same 9 genres as the Genres page
+    // (after the arrow), and the same behaviour: tapping one opens that
+    // genre's page. No separate style chips, no duplicates, no music
+    // note. The 9 are the 8 moods (Nigunim shown as 'Chasidish') plus
+    // 'American'. 'Hasidic' is shown as 'Chasidish'.
+    var genreChips = ['Acapella', 'American', 'Chasunah', 'Chasidish', 'Chazzanut', 'Chill', 'Israeli', 'Kids', 'Yiddish'];
     h += '<div class="sec">' + secHead('Genres', 'list/genres') +
       '<div class="catchips">' +
-      styleChips.map(function (cat) {
-        return '<button class="catchip' + (App.homeCat === cat ? ' on' : '') + '" data-action="home-cat" data-cat="' + esc(cat) + '">' + esc(catLabel(cat)) + '</button>';
-      }).join('') +
-      moodChips.map(function (g) {
+      genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div></div>';
     // v1.24: a category chip filters the page to that category's singers
@@ -1164,7 +1154,8 @@
         'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
         'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
         'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
-        'Nigunim': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e']
+        'Chasidish': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e'],
+        'American': ['#b56a2a', '#7a451a']
       };
       html = '<div class="genre-tiles">' + Object.keys(counts).sort().map(function (g) {
         var col = genreColors[g] || ['#4a3a34', '#2e2420'];
@@ -1521,8 +1512,11 @@
       '<div class="np-tapzone" id="np-tapzone"></div>' +
       '<button class="np-skip left" data-action="seek-back-10" aria-label="Back 10 seconds">⟲ 10</button>' +
       '<button class="np-skip right" data-action="seek-fwd-10" aria-label="Forward 10 seconds">10 ⟳</button>' +
+      // Block Videos means audio only: no Audio/Video switch while
+      // listening, so the Video button can't be reached at all.
+      (st.get('blockVideos') ? '' :
       '<div class="avtoggle"><button class="' + (!isVideo ? 'on' : '') + '" data-action="toggle-mode">♪ Audio</button>' +
-      '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button></div>' +
+      '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button></div>') +
       '<button class="qbadge" data-action="show-quality">⚙ ' + esc((p.store.get('videoQuality') || 'auto')) + '</button>' +
       '<button class="fsbtn" data-action="fullscreen" aria-label="Full screen">⛶</button></div>' +
       '<div class="np-title"><div class="tt"><h2>' + esc(song.title) + '</h2><div class="ar">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
