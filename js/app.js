@@ -774,6 +774,7 @@
       return;
     }
     if (action === 'switch-account') {
+      if (!window.confirm('Are you sure you want to switch accounts? This signs you out.')) return;
       App.api.signout();
       App.store.set('user', null);
       App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
@@ -1529,7 +1530,7 @@
       '<div class="np-tools">' +
       '<button data-action="open-queue" title="Up next">☰</button>' +
       '<button data-action="sleep-menu" title="Sleep timer" class="sleepbtn' + (st.get('sleepTimer') ? ' on' : '') + '">☾<span class="sleep-cd" id="sleep-cd"></span></button>' +
-      '<button data-action="open-lyrics" title="Lyrics">≡</button>' +
+      '<button data-action="open-lyrics" title="Lyrics">🎤</button>' +
       '<button data-action="toggle-shuffle" title="Shuffle" class="' + (p.shuffle ? 'on' : '') + '">🔀</button>' +
       '<button data-action="toggle-repeat" title="Repeat" class="' + (p.repeat !== 'off' ? 'on' : '') + '">↻' + (p.repeat === 'one' ? '¹' : '') + '</button>' +
       '<button data-action="np-more" title="More">⋮</button></div>' +
@@ -1776,7 +1777,7 @@
     // --- Account & Cloud Sync (Tab) + Change password (ours, kept) ---
     var acct;
     if (u) {
-      acct = row(esc(u.username), 'Signed in' + (u.isAdmin ? ' • Admin' : '') + ' — playlists, favorites &amp; settings sync across devices',
+      acct = row(esc(u.username), 'Signed in' + (u.isAdmin ? ' • Admin' : ''),
         '<span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' +
         '<button class="btn-outline" data-action="sync-now">Sync now</button>' +
         '<button class="btn-outline" data-action="switch-account">Switch</button>' +
@@ -2260,6 +2261,7 @@
       App.render(); return;
     }
     if (a === 'signout') {
+      if (!window.confirm('Are you sure you want to sign out?')) return;
       App.api.signout();
       App.store.set('user', null);
       // v1.16: signing out clears the admin's locks for this account —
