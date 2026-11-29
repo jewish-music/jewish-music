@@ -392,14 +392,14 @@ input[type="search"]::-ms-clear{display:none}
 
 /* ---------- v1.24: Home top (Tab web style), large mix cards, Quick Picks grid ---------- */
 .home-top{margin:2px 0 4px}
-.home-head{display:flex;align-items:center;gap:12px;padding:6px 0 12px}
-.home-logo{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:0 0 auto;
+.home-head{display:flex;align-items:center;gap:8px;padding:6px 0 12px}
+.home-logo{width:40px;height:40px;border-radius:12px;object-fit:cover;flex:0 0 auto;
   box-shadow:0 4px 14px rgba(0,0,0,.35)}
-.home-title{font-size:23px;font-weight:800;white-space:nowrap}
+.home-title{font-size:21px;font-weight:800;white-space:nowrap;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .home-icbtn{width:40px;height:40px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
   background:var(--card);border:1px solid var(--line);color:var(--text)}
 .home-icbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.signin-pill{flex:0 0 auto;padding:9px 16px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent-bright);
+.signin-pill{flex:0 0 auto;padding:8px 12px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent-bright);
   font-size:14px;font-weight:700;background:transparent;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .signin-pill.signed{border-color:var(--line);color:var(--text);background:var(--card)}
 .home-mode{display:flex;gap:10px;padding:2px 0 12px}
