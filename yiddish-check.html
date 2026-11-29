@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171210">
+<title>Yiddish checklist — Jewish Music</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #171210;
+    color: #f5f0e8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 14px 14px 40px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; color: #f2b544; }
+  .sub { color: #b8a894; font-size: 14px; margin: 0 0 14px; }
+  .card {
+    background: #221a15;
+    border: 1px solid #3a2f26;
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: #f2b544; letter-spacing: .4px; text-transform: uppercase; }
+  label.fl { display: block; font-size: 13px; color: #b8a894; margin: 10px 0 4px; }
+  label.fl:first-child { margin-top: 0; }
+  input.txt {
+    width: 100%; padding: 12px 12px; font-size: 16px; border-radius: 10px;
+    border: 1px solid #4a3d31; background: #171210; color: #f5f0e8; outline: none;
+  }
+  input.txt:focus { border-color: #f2b544; }
+  .btn {
+    display: block; width: 100%; padding: 13px; margin-top: 12px;
+    font-size: 16px; font-weight: 700; border-radius: 10px; border: none;
+    background: #f2b544; color: #171210; cursor: pointer;
+  }
+  .btn:active { opacity: .85; }
+  .btn.ghost {
+    background: transparent; color: #f2b544;
+    border: 1px solid #f2b544; width: auto; padding: 8px 16px; margin-top: 0;
+    font-size: 14px; display: inline-block;
+  }
+  .status { margin-top: 10px; font-size: 14px; color: #b8a894; }
+  .status.ok { color: #7fd08a; }
+  .status.err { color: #e08a7a; }
+  .note {
+    display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    background: #3a2a12; border: 1px solid #b0873a; color: #f5d9a0; font-size: 14px;
+  }
+  .note.show { display: block; }
+  /* filters + search */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+  .pill {
+    padding: 9px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    border: 1px solid #4a3d31; background: transparent; color: #e8ddc9; cursor: pointer;
+  }
+  .pill.on { background: #f2b544; border-color: #f2b544; color: #171210; }
+  .progress { font-size: 14px; color: #b8a894; margin: 0 0 10px; }
+  .progress b { color: #f2b544; }
+  /* rows */
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    background: #221a15; border: 1px solid #3a2f26; border-radius: 12px;
+    padding: 10px; margin-bottom: 8px;
+  }
+  .row img {
+    width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+    background: #3a2f26; flex: 0 0 56px;
+  }
+  .row .mid { flex: 1; min-width: 0; }
+  .row .name { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    display: inline-block; margin-top: 3px; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; background: #3a2f26; color: #cfc0a8;
+  }
+  .badge.yid { background: #f2b544; color: #171210; }
+  .yn { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+  .yn button {
+    min-width: 58px; min-height: 40px; padding: 8px 10px; border-radius: 9px;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .yn .yes { background: transparent; border: 1.5px solid #f2b544; color: #f2b544; }
+  .yn .yes.on { background: #f2b544; color: #171210; border-color: #f2b544; }
+  .yn .no { background: transparent; border: 1.5px solid #6b5d4f; color: #b8a894; }
+  .yn .no.on { background: #b03a2e; border-color: #b03a2e; color: #fff; }
+  .empty { text-align: center; color: #b8a894; padding: 28px 10px; }
+  /* toast */
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
+    background: #f2b544; color: #171210; font-weight: 700; font-size: 15px;
+    padding: 11px 18px; border-radius: 999px; opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s; z-index: 50; max-width: 92vw; text-align: center;
+    box-shadow: 0 4px 18px rgba(0,0,0,.5);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.err { background: #b03a2e; color: #fff; }
+  .loading { text-align: center; color: #b8a894; padding: 30px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Yiddish checklist</h1>
+  <p class="sub">Tap Yes if this singer sings in Yiddish, No if not. Your taps save and the app uses them.</p>
+
+  <div class="card" id="auth-card">
+    <h2>Sign in</h2>
+    <div id="auth-form">
+      <label class="fl" for="in-user">Username</label>
+      <input id="in-user" class="txt" type="text" placeholder="Username" autocomplete="username" autocapitalize="off">
+      <label class="fl" for="in-pass">Password</label>
+      <input id="in-pass" class="txt" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="btn" id="btn-signin">Sign in</button>
+    </div>
+    <div class="status" id="auth-status">Not signed in.</div>
+    <div id="auth-out" style="margin-top:10px;display:none">
+      <button class="btn ghost" id="btn-signout">Sign out</button>
+    </div>
+  </div>
+
+  <div class="note" id="table-note">Overrides aren't set up yet — the checklist table still needs to be created, so taps can't be saved right now. The list below still works for checking.</div>
+
+  <input id="in-search" class="txt" type="search" placeholder="Search a singer by name…" autocomplete="off" autocapitalize="off">
+
+  <div class="filters" id="filters" style="margin-top:10px">
+    <button class="pill on" data-filter="all">All singers</button>
+    <button class="pill" data-filter="yiddish">Yiddish (auto)</button>
+    <button class="pill" data-filter="chasidish">Chasidish (auto)</button>
+    <button class="pill" data-filter="marked">Marked</button>
+    <button class="pill" data-filter="unmarked">Not marked</button>
+  </div>
+  <p class="progress" id="progress">Loading…</p>
+
+  <div id="list"><div class="loading">Loading singers…</div></div>
+</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var BACKEND_URL = 'https://ayrzhnrdqlngbcdcyquy.supabase.co';
+  var ANON_KEY = 'sb_publishable_I66vAtp9YdKtk0GFGTOwvg_2ekQxYes';
+  var EMAIL_DOMAIN = '@jm-users.local';
+  var LS_KEY = 'jm-yiddish-check-auth';
+
+  // --- data loading (same base-path fallbacks + native bridge as catalog.js) ---
+  var DATA_PATHS = ['data/', '../data/', '/data/'];
+  function fetchJSON(rel) {
+    try {
+      if (typeof window !== 'undefined' && window.JM &&
+          typeof window.JM.getAssetText === 'function') {
+        var text = window.JM.getAssetText('data/' + rel);
+        if (text) return Promise.resolve(JSON.parse(text));
+      }
+    } catch (e) { /* fall through to fetch */ }
+    var chain = Promise.reject();
+    DATA_PATHS.forEach(function (base) {
+      chain = chain.catch(function () {
+        return fetch(base + rel).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.json();
+        });
+      });
+    });
+    return chain;
+  }
+
+  // --- auto genre: EXACTLY the catalog.js rule, minus the override ---
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American'];
+  var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
+  function genreFromText(t) {
+    t = (t || '').toLowerCase();
+    if (/\b(kids|children)\b/.test(t)) return 'Kids';
+    if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
+    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
+    if (/\byiddish\b/.test(t)) return 'Yiddish';
+    if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
+    if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
+    return null;
+  }
+  function autoGenre(a) {
+    var nameHay = ((a.n || '') + ' ' + (a.h || '')).toLowerCase();
+    if (/\b(acapella|acappella|a cappella|vocal|choir)\b/.test(nameHay)) return 'Acapella';
+    if (a.g === 'Choirs') return 'Acapella';
+    var hay = (a.n || '') + ' ' + (a.h || '');
+    (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
+    if (YIDDISH_RE.test(hay)) return 'Yiddish';
+    if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
+    var g = genreFromText(hay);
+    if (g) return g;
+    if (a.g === 'Bands') return 'Chasunah';
+    if (a.g === 'Sephardi') return 'Israeli';
+    return 'Chasidish';
+  }
+  // Same photo fallback as catalog.js: a channel that never set a photo
+  // shows YouTube's generic blue person (or no photo at all) — swap it
+  // for the singer's own video thumbnail.
+  var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1, '8thday': 1 };
+  function fixThumb(a) {
+    if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
+      var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
+      if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+    }
+    return a.thumb || '';
+  }
+
+  // --- state ---
+  var artists = [];        // sorted, with .autoGenre + .thumb fixed
+  var overrides = {};      // artist_id -> true (Yes) / false (No)
+  var tableReady = true;   // false when the overrides fetch fails (table missing)
+  var filter = 'all';
+  var query = '';
+  var auth = null;         // { username, token }
+  var toastTimer = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function toast(msg, isErr) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.className = 'show' + (isErr ? ' err' : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ''; }, 2600);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // --- auth ---
+  function restoreAuth() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        if (saved && saved.username && saved.token) auth = saved;
+      }
+    } catch (e) { auth = null; }
+    renderAuth();
+  }
+  function renderAuth() {
+    var st = $('auth-status'), form = $('auth-form'), out = $('auth-out');
+    if (auth) {
+      st.textContent = 'Signed in as ' + auth.username + '.';
+      st.className = 'status ok';
+      form.style.display = 'none';
+      out.style.display = 'block';
+    } else {
+      st.textContent = 'Not signed in.';
+      st.className = 'status';
+      form.style.display = 'block';
+      out.style.display = 'none';
+    }
+  }
+  function signin() {
+    var u = ($('in-user').value || '').trim().toLowerCase();
+    var p = ($('in-pass').value || '').trim();
+    var st = $('auth-status');
+    if (!u || !p) { st.textContent = 'Enter a username and password.'; st.className = 'status err'; return; }
+    st.textContent = 'Signing in…'; st.className = 'status';
+    fetch(BACKEND_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'apikey': ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: u + EMAIL_DOMAIN, password: p })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.msg || j.error_description || j.message || 'Wrong username or password');
+        var token = j.access_token || (j.session && j.session.access_token);
+        if (!token) throw new Error('Sign-in failed (no session)');
+        auth = { username: u, token: token };
+        try { localStorage.setItem(LS_KEY, JSON.stringify(auth)); } catch (e) {}
+        $('in-pass').value = '';
+        renderAuth();
+        toast('Signed in as ' + u);
+      });
+    }).catch(function (e) {
+      st.textContent = String((e && e.message) || e);
+      st.className = 'status err';
+    });
+  }
+  function signout() {
+    auth = null;
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    renderAuth();
+    toast('Signed out');
+  }
+
+  // --- overrides (Supabase) ---
+  function loadOverrides() {
+    return fetch(BACKEND_URL + '/rest/v1/yiddish_overrides?select=artist_id,is_yiddish', {
+      headers: { 'apikey': ANON_KEY, 'Authorization': 'Bearer ' + ANON_KEY }
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (rows) {
+      tableReady = true;
+      overrides = {};
+      (rows || []).forEach(function (row) { overrides[row.artist_id] = !!row.is_yiddish; });
+    }).catch(function () {
+      // Table may not exist yet (PGRST205) — not a crash: just no overrides.
+      tableReady = false;
+      overrides = {};
+      $('table-note').classList.add('show');
+    });
+  }
+  function saveOverride(artist, isYiddish) {
+    if (!auth) { toast('Sign in first', true); return Promise.resolve(false); }
+    return fetch(BACKEND_URL + '/rest/v1/yiddish_overrides', {
+      method: 'POST',
+      headers: {
+        'apikey': ANON_KEY,
+        'Authorization': 'Bearer ' + auth.token,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify({ artist_id: artist.id, is_yiddish: isYiddish, updated_by: auth.username })
+    }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) {
+        throw new Error(j.message || j.msg || ('Save failed (HTTP ' + r.status + ')'));
+      }).catch(function (e) {
+        if (e && e.message && e.message.indexOf('Save failed') === 0) throw e;
+        throw new Error('Save failed (HTTP ' + r.status + ')');
+      });
+      overrides[artist.id] = isYiddish;
+      return true;
+    }).catch(function (e) {
+      toast(String((e && e.message) || e), true);
+      return false;
+    });
+  }
+  function clearOverride(artist) {
+    if (!auth) { toast('Sign in first', true); return Promise.resolve(false); }
+    return fetch(BACKEND_URL + '/rest/v1/yiddish_overrides?artist_id=eq.' + encodeURIComponent(artist.id), {
+      method: 'DELETE',
+      headers: { 'apikey': ANON_KEY, 'Authorization': 'Bearer ' + auth.token }
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Could not clear (HTTP ' + r.status + ')');
+      delete overrides[artist.id];
+      return true;
+    }).catch(function (e) {
+      toast(String((e && e.message) || e), true);
+      return false;
+    });
+  }
+
+  // --- list ---
+  function visibleArtists() {
+    var q = query.trim().toLowerCase();
+    return artists.filter(function (a) {
+      if (filter === 'yiddish' && a.autoGenre !== 'Yiddish') return false;
+      if (filter === 'chasidish' && a.autoGenre !== 'Chasidish') return false;
+      if (filter === 'marked' && !(a.id in overrides)) return false;
+      if (filter === 'unmarked' && (a.id in overrides)) return false;
+      if (q && (a.n || '').toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    });
+  }
+  function renderProgress() {
+    var marked = Object.keys(overrides).length;
+    $('progress').innerHTML = '<b>' + marked + '</b> of ' + artists.length + ' marked';
+  }
+  var PLACEHOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112"><circle cx="56" cy="56" r="56" fill="#3a2f26"/><text x="56" y="74" font-size="52" text-anchor="middle" fill="#f2b544">\u266A</text></svg>');
+  window.__ycPlaceholder = PLACEHOLDER_IMG;
+  function renderList() {
+    var list = visibleArtists();
+    renderProgress();
+    var box = $('list');
+    if (!list.length) {
+      box.innerHTML = '<div class="empty">No singers match.</div>';
+      return;
+    }
+    var html = '';
+    list.forEach(function (a) {
+      var ov = overrides[a.id];
+      var badgeCls = a.autoGenre === 'Yiddish' ? 'badge yid' : 'badge';
+      html += '<div class="row" data-id="' + esc(a.id) + '">' +
+        '<img src="' + esc(a.thumb) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=window.__ycPlaceholder">' +
+        '<div class="mid"><div class="name">' + esc(a.n) + '</div>' +
+        '<span class="' + badgeCls + '">Auto: ' + esc(a.autoGenre) + '</span></div>' +
+        '<div class="yn">' +
+        '<button class="yes' + (ov === true ? ' on' : '') + '" data-act="yes">Yes</button>' +
+        '<button class="no' + (ov === false ? ' on' : '') + '" data-act="no">No</button>' +
+        '</div></div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function onListTap(e) {
+    var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!btn) return;
+    var row = btn.closest ? btn.closest('.row') : null;
+    if (!row) return;
+    var id = row.getAttribute('data-id');
+    var artist = null;
+    for (var i = 0; i < artists.length; i++) if (artists[i].id === id) { artist = artists[i]; break; }
+    if (!artist) return;
+    var wantYes = btn.getAttribute('data-act') === 'yes';
+    var current = overrides[artist.id];
+    if (!auth) { toast('Sign in first', true); return; }
+    // Tapping the same choice again clears the override.
+    if ((wantYes && current === true) || (!wantYes && current === false)) {
+      clearOverride(artist).then(function (ok) {
+        if (ok) { toast('Cleared'); renderList(); }
+      });
+      return;
+    }
+    saveOverride(artist, wantYes).then(function (ok) {
+      if (ok) { toast('Saved — ' + artist.n + ' is ' + (wantYes ? 'Yiddish' : 'not Yiddish')); renderList(); }
+    });
+  }
+
+  // --- boot ---
+  function boot() {
+    restoreAuth();
+    Promise.all([fetchJSON('music.json'), fetchJSON('women.json'), loadOverrides()])
+      .then(function (res) {
+        var men = res[0] || {}, women = res[1] || {};
+        artists = (men.artists || []).concat(women.artists || []);
+        artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
+        artists.forEach(function (a) {
+          a.thumb = fixThumb(a);
+          a.autoGenre = autoGenre(a);
+        });
+        renderList();
+      })
+      .catch(function (e) {
+        $('list').innerHTML = '<div class="empty">Could not load the singer list. ' + esc(String((e && e.message) || e)) + '</div>';
+        renderProgress();
+      });
+    $('btn-signin').addEventListener('click', signin);
+    $('btn-signout').addEventListener('click', signout);
+    $('in-pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') signin(); });
+    $('in-user').addEventListener('keydown', function (e) { if (e.key === 'Enter') signin(); });
+    $('in-search').addEventListener('input', function (e) { query = e.target.value || ''; renderList(); });
+    $('filters').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-filter]') : null;
+      if (!b) return;
+      filter = b.getAttribute('data-filter');
+      var pills = $('filters').querySelectorAll('.pill');
+      for (var i = 0; i < pills.length; i++) pills[i].classList.toggle('on', pills[i] === b);
+      renderList();
+    });
+    $('list').addEventListener('click', onListTap);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>
