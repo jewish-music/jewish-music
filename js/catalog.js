@@ -147,20 +147,26 @@
     this.byId = {};
     this.songs = [];         // flat song list
     this.lyrics = {};        // videoId -> plain text
+    this.lyricsLoaded = false;   // lyrics.json (5 MB) loads lazily — see ensureLyrics
+    this.lyricsPromise = null;
     this.albums = [];        // {key, artistId, artist, name, year, songs[], cover}
     this.albumsByArtist = {};
     this.loaded = false;
   }
 
+  // Lyrics (5 MB) are NOT loaded here: Home, search and playback do not
+  // need them, and waiting for them is what kept the "Loading songs…"
+  // screen up for seconds on every open. They load in the background
+  // after Home renders (ensureLyrics), and the Lyrics screen waits for
+  // them if they are still loading.
   Catalog.prototype.load = function () {
     var self = this;
     return Promise.all([
-      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('lyrics.json'),
+      fetchJSON('music.json'), fetchJSON('women.json'),
       fetchGenreOverrides()
     ]).then(function (res) {
       var men = res[0], women = res[1];
-      self.lyrics = res[2] || {};
-      GENRE_OVERRIDES = res[3] || {};
+      GENRE_OVERRIDES = res[2] || {};
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
       // A channel that never set a photo gets YouTube's generic blue
@@ -187,6 +193,28 @@
       self.loaded = true;
       return self;
     });
+  };
+
+  // Load lyrics.json (5 MB) in the background, once. Resolves to the
+  // lyrics map. Safe to call any time: a second call returns the same
+  // in-flight (or finished) promise. Admin lyric edits merged at boot
+  // already sit in this.lyrics — they are overlaid on top of the fresh
+  // bundled lyrics so they are never lost by the load.
+  Catalog.prototype.ensureLyrics = function () {
+    var self = this;
+    if (this.lyricsLoaded) return Promise.resolve(this.lyrics);
+    if (this.lyricsPromise) return this.lyricsPromise;
+    this.lyricsPromise = fetchJSON('lyrics.json').then(function (ly) {
+      var fresh = ly || {};
+      Object.keys(self.lyrics).forEach(function (k) { fresh[k] = self.lyrics[k]; });
+      self.lyrics = fresh;
+      self.lyricsLoaded = true;
+      return self.lyrics;
+    }).catch(function () {
+      self.lyricsLoaded = true;
+      return self.lyrics;
+    });
+    return this.lyricsPromise;
   };
 
   Catalog.prototype._buildAlbums = function () {
