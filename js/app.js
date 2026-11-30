@@ -278,6 +278,15 @@
       App._navBack = true; // going back: restore the saved scroll position
       history.back();
     }
+    else if (window.JM_ADMIN_APP) {
+      // The Admin Panel is a separate page (admin.html) opened from the
+      // main app's Settings, so this page's own history stack has only
+      // the admin screen in it. Back here must return to the main app,
+      // not ask to exit — the exit prompt belongs to the main app's
+      // homepage only. Browser history has the main app behind us.
+      if (history.length > 1) { history.back(); }
+      else { location.href = 'index.html'; }
+    }
     else App.showExit();
   };
   App.showExit = function () { $('#exitdlg').classList.add('show'); };
@@ -2020,7 +2029,7 @@
           // v1.16: keep the per-user locks from the profile — the old
           // code stored only username/token/isAdmin and dropped them,
           // so admin locks never applied to anyone.
-          App.store.set('user', { username: u.trim(), token: r.token, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          App.store.set('user', { username: u.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
           App.applyUserLocks();
           toast('Signed in as ' + u.trim());
           // v1.24: union-merge, never a wholesale overwrite (see
@@ -2117,10 +2126,9 @@
         // overlay_songs table has no columns for these yet (see api.js),
         // so they are saved with the song on this device until a migration
         // adds them server-side — the form still collects them.
-        '<label class="fl">Voice</label><select id="as-voice" class="sel" style="width:100%"><option value="men">Men’s voices</option><option value="women">Women’s voices</option><option value="mixed">Mixed voices</option></select>' +
+        '<label class="fl">Voice</label><select id="as-voice" class="sel" style="width:100%"><option value="men">Men’s voices</option><option value="women">Women’s voices</option><option value="mixed">Mixed voices</option><option value="women-mixed">Women’s mixed voices</option></select>' +
         '<label class="fl">Year</label><input id="as-year" class="txt" type="number" min="1900" max="2100" placeholder="e.g. 2024">' +
-        '<div class="checkrow" style="margin-top:12px"><label><input type="checkbox" id="as-acapella"> Acapella</label>' +
-        '<label><input type="checkbox" id="as-sefira"> Sefira (no instruments)</label></div>' +
+        '<div class="checkrow" style="margin-top:12px"><label><input type="checkbox" id="as-acapella"> Acapella / Sefira (no instruments)</label></div>' +
         '<button class="btn block" data-action="admin-add-song">Add song</button></div>' +
         '<div class="group"><h3>Hide</h3>' +
         '<label class="fl">Hide a song (YouTube video ID)</label><input id="as-hide-song" class="txt" placeholder="Video ID, e.g. 8Be-_tkVljQ">' +
@@ -2336,7 +2344,7 @@
       App.api.signin(su.trim(), sp).then(function (r) {
         if (r.error) { if (smsg) smsg.textContent = r.error === 'no-backend' ? 'The sign-in server is not connected yet.' : String(r.error); return; }
         if (r.token) {
-          App.store.set('user', { username: su.trim(), token: r.token, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          App.store.set('user', { username: su.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
           App.applyUserLocks();
           if (App.store.get('user').isAdmin) {
             toast('Signed in as ' + su.trim());
@@ -2462,11 +2470,13 @@
       var o = {
         youtubeUrl: ($('#as-url') || {}).value || '', title: ($('#as-title') || {}).value || '',
         artist: ($('#as-artist') || {}).value || '', album: ($('#as-album') || {}).value || '',
-        // v1.24 (Task M): flags from the form.
+        // v1.24 (Task M): flags from the form. Acapella and Sefira are
+        // the same thing (no instruments) — one checkbox now, and it
+        // sets both flags so anything checking either one sees it.
         voice: ($('#as-voice') || {}).value || 'men',
         year: parseInt((($('#as-year') || {}).value || '').trim(), 10) || 0,
         acapella: !!($('#as-acapella') || {}).checked,
-        sefira: !!($('#as-sefira') || {}).checked
+        sefira: !!($('#as-acapella') || {}).checked
       };
       if (!o.youtubeUrl) { toast('Add a YouTube link'); return; }
       // v1.21: if the title is still empty (lookup in flight or failed),
