@@ -170,7 +170,7 @@
   }
 
   // --- auto genre: EXACTLY the catalog.js rule, minus the overrides ---
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American'];
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American', 'Women'];
   var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
   function genreFromText(t) {
     t = (t || '').toLowerCase();
@@ -183,6 +183,9 @@
     return null;
   }
   function autoGenre(a) {
+    // Women get their own genre (same as catalog.js): the women.json
+    // singers are all in one place, not scattered across the rest.
+    if (a.sex === 'f' || a.sex === 'mixed') return 'Women';
     var nameHay = ((a.n || '') + ' ' + (a.h || '')).toLowerCase();
     if (/\b(acapella|acappella|a cappella|vocal|choir)\b/.test(nameHay)) return 'Acapella';
     if (a.g === 'Choirs') return 'Acapella';
