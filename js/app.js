@@ -218,11 +218,15 @@
   // mode (data-video="1", handled in the data-play click delegation),
   // with a duration badge bottom-right on the art and the year below
   // (Tab's web app: "Lo Lecham… — Ishay Ribo · 2026").
+  // Tab's video card (media-card wide): 16:9 picture on top, dark text area
+  // below. Uses hqdefault like Tab — in a 16:9 box it crops top/bottom and
+  // fills the box, so square album art shows no side bars.
+  function thumbVideo(song) { return 'https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'; }
   function videoCard(song) {
-    return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(song.videoId) + '" data-video="1">' +
-      '<span class="thumb"><img loading="lazy" src="' + esc(thumb(song)) + '" alt=""><span class="play"><span>▶</span></span><span class="dur-badge">' + fmtDur(song.duration) + '</span></span>' +
-      '<span class="t" style="display:block">' + esc(song.title) + '</span>' +
-      '<span class="s" style="display:block">' + esc(song.artist) + (song.year ? ' • ' + song.year : '') + '</span></button></div>';
+    return '<div class="mediacard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(song.videoId) + '" data-video="1">' +
+      '<span class="mthumb"><img loading="lazy" src="' + esc(thumbVideo(song)) + '" alt=""><span class="dur-tag">' + fmtDur(song.duration) + '</span></span>' +
+      '<span class="mbody"><span class="mtitle">' + esc(song.title) + '</span>' +
+      '<span class="msub">' + esc(song.artist) + (song.year ? ' • ' + song.year : '') + '</span></span></button></div>';
   }
   function artistCard(a) {
     // No ring around the photo — plain circle only.
@@ -1074,14 +1078,9 @@
     // Videos, Latest Video Releases, Top Video Artists. Each section has
     // the → arrow in its header; tapping a video plays it in video mode.
     if (vids.length) {
-      var feat = vids[0];
       h += '<div class="sec">' + secHead('Featured Videos', 'list/featured') +
-        '<div class="featcard" data-play="' + esc(feat.videoId) + '" data-video="1" style="cursor:pointer">' +
-        '<span class="thumb"><img loading="lazy" src="' + esc(thumb(feat)) + '" alt=""><span class="play"><span>▶</span></span><span class="dur-badge">' + fmtDur(feat.duration) + '</span></span>' +
-        '<span class="t" style="display:block">' + esc(feat.title) + '</span>' +
-        '<span class="s" style="display:block">' + esc(feat.artist) + ' • ' + fmtDur(feat.duration) + '</span></div>' +
-        '<div class="grid2" style="margin-top:12px">' + vids.slice(1, 6).map(videoCard).join('') + '</div></div>';
-      h += '<div class="sec">' + secHead('Latest Video Releases', 'list/videos') + rowX(vids.slice(6, 18).map(videoCard).join('')) + '</div>';
+        rowX(vids.slice(0, 12).map(videoCard).join('')) + '</div>';
+      h += '<div class="sec">' + secHead('Latest Video Releases', 'list/videos') + rowX(vids.slice(12, 24).map(videoCard).join('')) + '</div>';
     }
     if (artists.length) {
       h += '<div class="sec">' + secHead('Top Video Artists', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
