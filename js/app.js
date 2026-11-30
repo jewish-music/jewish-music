@@ -597,7 +597,7 @@
     // holder FIRST (recreated there, same song + position) so the audio
     // keeps playing while you browse. Coming back to Now Playing in
     // video mode moves it back into the box via renderNowPlaying.
-    if (p.route !== 'nowplaying' && !App.player.native && App.player._web && App.player._web.current) {
+    if (p.route !== 'nowplaying' && App.player && !App.player.native && App.player._web && App.player._web.current) {
       try {
         var _wrap = document.getElementById('np-ytwrap');
         var _ytEl = document.getElementById('yt-player');
@@ -634,7 +634,7 @@
     // when sign-in is required: the Play button routes to sign-in.
     if (route === 'song' && arg && arg[0]) {
       var sSong = App.catalog.songById(arg[0]);
-      if (sSong && (!App.player.current || App.player.current.videoId !== sSong.videoId) &&
+      if (sSong && App.player && (!App.player.current || App.player.current.videoId !== sSong.videoId) &&
           !(App.store.get('requireLogin') && !App.store.get('user'))) {
         App.player.playSong(sSong, [sSong]);
       }
@@ -819,7 +819,7 @@
     d.innerHTML = '<span id="sel-count">' + selCount() + ' selected</span>' +
       '<button class="btn-outline" data-action="select-all">Select all</button>' +
       '<button class="btn-gold" data-action="add-selected-to-playlist">＋ Playlist</button>' +
-      (App.player.native ? '<button class="btn-gold" data-action="download-selected">⬇ Download</button>' : '') +
+      (App.player && App.player.native ? '<button class="btn-gold" data-action="download-selected">⬇ Download</button>' : '') +
       '<button class="btn ghost" data-action="toggle-select">Done</button>';
     document.getElementById('app').appendChild(d);
   }
@@ -4348,6 +4348,15 @@
         if ($('#exitdlg').classList.contains('show')) App.hideExit(); else App.back();
       }
     });
+    // jm-v165: Home opens at once — the catalog loads in the background
+    // and fills the sections in when it arrives. The black "Loading
+    // songs…" screen is gone: Home renders right away (the genre chips
+    // show; the song lists fill in a moment later), instead of the app
+    // waiting for every song AND a network call before showing anything.
+    if (!location.hash) location.hash = '#/home';
+    App.render();
+    var ld0 = document.getElementById('loading');
+    if (ld0) ld0.style.display = 'none';
     App.catalog.load().then(function () {
       App.player = new window.JMPlayer(App.store);
       App.player.init();
@@ -4460,6 +4469,9 @@
       // the background now that Home is up, so it is ready by the time
       // the Lyrics screen or a lyrics search needs it.
       try { App.catalog.ensureLyrics(); } catch (e) {}
+      // jm-v165: genre overrides in the background too — apply his picks
+      // and re-render so the genres settle.
+      try { App.catalog.ensureGenreOverrides().then(function () { App.render(); }); } catch (e) {}
       // v1.19: App.render() replaces #screen — and #loading lives INSIDE
       // #screen, so it is already gone here. The old unguarded
       // getElementById('loading').style threw "Cannot read properties of
