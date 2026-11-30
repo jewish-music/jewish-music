@@ -56,7 +56,7 @@
     return 'Hasidic';
   };
   App._homeCats = function () {
-    var cats = ['Hasidic', 'American', 'Israeli', 'Sephardi', 'Soul & Carlebach', 'Choirs', 'Bands', 'Chazzanut', 'Women'];
+    var cats = ['Hasidic', 'Israeli', 'Sephardi', 'Soul & Carlebach', 'Choirs', 'Bands', 'Chazzanut', 'Women'];
     var present = {};
     App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).forEach(function (a) { present[App.artistStyle(a)] = true; });
     var out = ['All'];
@@ -983,9 +983,8 @@
     // Genres section — ONE list, the same 9 genres as the Genres page
     // (after the arrow), and the same behaviour: tapping one opens that
     // genre's page. No separate style chips, no duplicates, no music
-    // note. The 9 are the 8 moods (Nigunim shown as 'Chasidish') plus
-    // 'American'. 'Hasidic' is shown as 'Chasidish'.
-    var genreChips = ['Acapella', 'American', 'Chasunah', 'Chasidish', 'Chazzanut', 'Chill', 'Israeli', 'Kids', 'Yiddish'];
+    // note. 'Hasidic' is shown as 'Chasidish'.
+    var genreChips = ['Acapella', 'Chasunah', 'Chasidish', 'Chazzanut', 'Chill', 'English', 'Israeli', 'Kids', 'Women'];
     h += '<div class="sec">' + secHead('Genres', 'list/genres') +
       '<div class="catchips">' +
       genreChips.map(function (g) {
@@ -1181,8 +1180,8 @@
         'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
         'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
         'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
-        'Chasidish': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e'],
-        'American': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52']
+        'Chasidish': ['#7a3f3f', '#542a2a'],
+        'English': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52']
       };
       html = '<div class="genre-tiles">' + Object.keys(counts).sort().map(function (g) {
         var col = genreColors[g] || ['#4a3a34', '#2e2420'];
