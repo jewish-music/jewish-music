@@ -1182,7 +1182,7 @@
         'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
         'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
         'Chasidish': ['#7a3f3f', '#542a2a'], 'Yiddish': ['#4a4a8a', '#2f2f5e'],
-        'American': ['#b56a2a', '#7a451a']
+        'American': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52']
       };
       html = '<div class="genre-tiles">' + Object.keys(counts).sort().map(function (g) {
         var col = genreColors[g] || ['#4a3a34', '#2e2420'];
