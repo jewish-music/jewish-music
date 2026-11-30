@@ -259,17 +259,22 @@
       });
     }).then(function (hit) {
       if (hit) return hit;
-      var entry = (catalog.lyrics && catalog.lyrics[song.videoId]) || null;
-      if (entry) {
-        // Timed dict {"t": [[ms, text], ...]} -> line-level synced (v1.24).
-        var timed = parseTimedEntry(entry);
-        if (timed) return timed;
-        // Plain string -> plain display (never faked timing).
-        if (typeof entry === 'string') return { kind: 'plain', lines: [], words: [], text: entry };
-      }
-      return fetchJyrics(song.artist, song.title).then(function (jtext) {
-        if (jtext) return { kind: 'plain', lines: [], words: [], text: jtext };
-        return { kind: 'none', lines: [], words: [], text: '' };
+      // Step 4 — bundled lyrics.json. It loads lazily in the background
+      // (jm-v164), so wait for it here if it is still loading — otherwise
+      // a song opened seconds after launch would wrongly show "No lyrics".
+      return catalog.ensureLyrics().then(function () {
+        var entry = (catalog.lyrics && catalog.lyrics[song.videoId]) || null;
+        if (entry) {
+          // Timed dict {"t": [[ms, text], ...]} -> line-level synced (v1.24).
+          var timed = parseTimedEntry(entry);
+          if (timed) return timed;
+          // Plain string -> plain display (never faked timing).
+          if (typeof entry === 'string') return { kind: 'plain', lines: [], words: [], text: entry };
+        }
+        return fetchJyrics(song.artist, song.title).then(function (jtext) {
+          if (jtext) return { kind: 'plain', lines: [], words: [], text: jtext };
+          return { kind: 'none', lines: [], words: [], text: '' };
+        });
       });
     });
   }
