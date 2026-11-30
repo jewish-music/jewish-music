@@ -103,7 +103,7 @@
 <body>
 <div class="wrap">
   <h1>Genre list</h1>
-  <p class="sub">Yiddish and Chasidish singers — pick the genre each one belongs in. Your picks save and the app uses them.</p>
+  <p class="sub">Chasidish singers — pick the genre each one belongs in. Your picks save and the app uses them.</p>
 
   <div class="card" id="auth-card">
     <h2>Sign in</h2>
@@ -125,11 +125,9 @@
   <input id="in-search" class="txt" type="search" placeholder="Search a singer by name…" autocomplete="off" autocapitalize="off">
 
   <div class="filters" id="filters" style="margin-top:10px">
-    <button class="pill on" data-filter="yid-chas">Yiddish + Chasidish</button>
+    <button class="pill on" data-filter="yid-chas">Chasidish</button>
     <button class="pill" data-filter="women">Women</button>
     <button class="pill" data-filter="all">All singers</button>
-    <button class="pill" data-filter="yiddish">Yiddish (auto)</button>
-    <button class="pill" data-filter="chasidish">Chasidish (auto)</button>
     <button class="pill" data-filter="marked">Moved</button>
     <button class="pill" data-filter="unmarked">Not moved</button>
   </div>
@@ -170,14 +168,12 @@
   }
 
   // --- auto genre: EXACTLY the catalog.js rule, minus the overrides ---
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American', 'Women'];
-  var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Chazzanut', 'Kids', 'English', 'Women'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
     if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
     if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
-    if (/\byiddish\b/.test(t)) return 'Yiddish';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
     if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
     return null;
@@ -191,7 +187,9 @@
     if (a.g === 'Choirs') return 'Acapella';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
-    if (YIDDISH_RE.test(hay)) return 'Yiddish';
+    // The data labels the English-language singers 'American'; the
+    // genre is called 'English' now.
+    if (a.g === 'American') return 'English';
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
@@ -215,7 +213,7 @@
   var artists = [];        // sorted, with .autoGenre + .thumb fixed
   var genreOverrides = {}; // artist_id -> genre (his pick)
   var tableReady = true;   // false when the overrides fetch fails (table missing)
-  var filter = 'yid-chas'; // default: Yiddish + Chasidish together
+  var filter = 'yid-chas'; // default: Chasidish singers
   var query = '';
   var auth = null;         // { username, token }
   var toastTimer = null;
@@ -418,11 +416,9 @@
   function visibleArtists() {
     var q = query.trim().toLowerCase();
     return artists.filter(function (a) {
-      if (filter === 'yid-chas' && a.autoGenre !== 'Yiddish' && a.autoGenre !== 'Chasidish') return false;
+      if (filter === 'yid-chas' && a.autoGenre !== 'Chasidish') return false;
       // Women: the women.json singers (sex 'f', plus the 'mixed' duets).
       if (filter === 'women' && a.sex !== 'f' && a.sex !== 'mixed') return false;
-      if (filter === 'yiddish' && a.autoGenre !== 'Yiddish') return false;
-      if (filter === 'chasidish' && a.autoGenre !== 'Chasidish') return false;
       if (filter === 'marked' && !(a.id in genreOverrides)) return false;
       if (filter === 'unmarked' && (a.id in genreOverrides)) return false;
       if (q && (a.n || '').toLowerCase().indexOf(q) === -1) return false;
@@ -448,7 +444,7 @@
     list.forEach(function (a) {
       var ov = genreOverrides[a.id];
       var eff = ov || a.autoGenre;
-      var badgeCls = 'badge' + (a.autoGenre === 'Yiddish' ? ' yid' : '') + (ov ? ' moved' : '');
+      var badgeCls = 'badge' + (ov ? ' moved' : '');
       var badgeTxt = ov ? ('Auto: ' + a.autoGenre + ' → ' + ov) : ('Auto: ' + a.autoGenre);
       var opts = '<option value="auto">Auto: ' + esc(a.autoGenre) + '</option>';
       GENRE_CHIPS.forEach(function (g) {
