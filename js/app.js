@@ -1141,21 +1141,21 @@
         html = '<div class="empty">No songs in this genre yet.</div>';
       } else {
         // v1.18: genre pages like the reference — big header (collage +
-        // large name + pink Play button), then Albums, Singles, Songs.
+        // large name + pink Play button), then Artists, Singles, Songs.
+        // The genre shows its ARTISTS first (tapping one opens the
+        // artist, where their albums live) — not albums.
         var gThumbs = gs.slice(0, 4).map(function (s) { return thumb(s); });
         var gAlbums = c.visibleAlbums().filter(function (al) { return ((c.byId[al.artistId] || {}).g || '') === g; });
+        var gArtists = c.visibleArtists(vf, App.store.get('hiddenArtists')).filter(function (a) { return (a.g || '') === g; });
         var gSingles = gs.filter(function (s) { return s.isSingle; });
         var gh = '<div class="genre-head"><span class="collage">' + gThumbs.map(function (t) { return '<img loading="lazy" src="' + esc(t) + '" alt="">'; }).join('') + '</span>' +
-          '<div class="ginfo"><h2>' + esc(g) + '</h2><div class="gsub">' + gs.length.toLocaleString() + ' songs' + (gAlbums.length ? ' • ' + gAlbums.length + ' albums' : '') + '</div></div>' +
+          '<div class="ginfo"><h2>' + esc(g) + '</h2><div class="gsub">' + gs.length.toLocaleString() + ' songs' + (gArtists.length ? ' • ' + gArtists.length + ' artists' : '') + '</div></div>' +
           '<button class="gplay" data-play="' + esc(gs[0].videoId) + '">▶ Play</button></div>';
-        if (gAlbums.length) {
-          gh += '<div class="sec">' + secHead('Albums', 'list/genre-albums/' + encodeURIComponent(g)) +
-            rowX(gAlbums.slice(0, 12).map(function (al) {
-              return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
-                '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
-                '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
-                '<span class="s" style="display:block">' + esc(al.artist) + ' • ' + al.count + ' songs</span></button></div>';
-            }).join('')) + '</div>';
+        if (gArtists.length) {
+          gh += '<div class="sec">' + secHead('Artists') +
+            '<div class="singers-grid">' + gArtists.map(function (a) {
+              return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+            }).join('') + '</div></div>';
         }
         if (gSingles.length) {
           gh += '<div class="sec">' + secHead('Singles') +
