@@ -58,8 +58,6 @@ a{color:inherit;text-decoration:none}
 .sb-item svg{width:20px;height:20px;flex:0 0 auto}
 .sb-item.on{background:var(--card2);color:var(--text)}
 .sb-item:hover{background:var(--card2)}
-.sb-foot{padding-top:12px;border-top:1px solid var(--line)}
-.sb-signin{width:100%;text-align:left;padding:11px 14px;border-radius:12px;background:var(--card2);color:var(--text);font-weight:600;font-size:14px}
 
 /* ---------- slim back row (the old top Home bar is gone) ---------- */
 #backbar{flex:0 0 auto;display:none;padding:10px 16px 0}
