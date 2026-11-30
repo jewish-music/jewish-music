@@ -228,6 +228,20 @@
       '<span class="mbody"><span class="mtitle">' + esc(song.title) + '</span>' +
       '<span class="msub">' + esc(song.artist) + (song.year ? ' • ' + song.year : '') + '</span></span></button></div>';
   }
+  // The layout switch (List <-> Grid) — global via listLayout in the store.
+  function layoutToggleBtn() {
+    var lay = App.store.get('listLayout') || 'list';
+    return '<button class="btn-outline" data-action="toggle-layout" style="padding:6px 12px;font-size:12px">' + (lay === 'list' ? '⊞ Grid' : '☰ List') + '</button>';
+  }
+  // Renders a song list in the current global layout: rows (list) or cards (grid).
+  function songListHTML(songs, queueList, opts) {
+    var lay = App.store.get('listLayout') || 'list';
+    opts = opts || {};
+    if (lay === 'grid') {
+      return '<div class="grid2">' + songs.map(function (s) { return vCard(s); }).join('') + '</div>';
+    }
+    return '<div class="vlist">' + songs.map(function (s) { return songRow(s, queueList, opts); }).join('') + '</div>';
+  }
   function artistCard(a) {
     // No ring around the photo — plain circle only.
     return '<div class="acard"><button style="width:100%" data-singer="' + esc(a.id) + '">' +
@@ -1145,12 +1159,13 @@
         html = '<div class="empty">No songs in this mix yet.</div>';
       } else {
         html = playAllBtn('▶ Play All') +
-          '<div class="vlist">' + msongs.map(function (s) { return songRow(s, msongs, { showFav: true }); }).join('') + '</div>';
+          '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' +
+          songListHTML(msongs, msongs, { showFav: true });
       }
     } else if (kind === 'quickpicks' || kind === 'latest') {
       title = kind === 'quickpicks' ? 'Quick Picks' : 'Latest Releases';
       var list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
-      html = list.length ? playAllBtn('▶ Play All') + '<div class="vlist">' + list.map(function (s) { return songRow(s, list, { showFav: true }); }).join('') + '</div>' : '<div class="empty">No songs here yet.</div>';
+      html = list.length ? playAllBtn('▶ Play All') + '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' + songListHTML(list, list, { showFav: true }) : '<div class="empty">No songs here yet.</div>';
     } else if (kind === 'singers') {
       title = 'Singers';
       // v1.18: search box + grid/list toggle. Results live in their own
@@ -1229,12 +1244,8 @@
             }).join('')) + '</div>';
         }
         // Songs use the global layout (listLayout): Tab's rows, or a card grid.
-        var gLayout = App.store.get('listLayout') || 'list';
         gh += '<div class="sec"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h2 style="font-size:21px;margin:0">Songs</h2>' +
-          '<button class="btn-outline" data-action="toggle-layout" style="padding:6px 12px;font-size:12px">' + (gLayout === 'list' ? '⊞ Grid' : '☰ List') + '</button></div>' + playAllBtn('▶ Play All') +
-          (gLayout === 'grid'
-            ? '<div class="grid2">' + gs.map(function (s) { return vCard(s); }).join('') + '</div>'
-            : '<div class="vlist">' + gs.map(function (s) { return songRow(s, gs, { showFav: true }); }).join('') + '</div>') + '</div>';
+          layoutToggleBtn() + '</div>' + playAllBtn('▶ Play All') + songListHTML(gs, gs, { showFav: true }) + '</div>';
         html = gh;
       }
     } else if (kind === 'genres') {
@@ -1300,7 +1311,7 @@
       }).join('') + '</div></div>';
     }
     if (singles.length) {
-      h += '<div class="sec">' + secHead('Singles') + '<div class="vlist">' + singles.map(function (s) { return songRow(s, all, { showFav: true }); }).join('') + '</div></div>';
+      h += '<div class="sec">' + secHead('Singles') + '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' + songListHTML(singles, all, { showFav: true }) + '</div>';
     }
     if (!albums.length && !singles.length) h += '<div class="empty">No songs for this singer yet.</div>';
     return h;
@@ -1319,7 +1330,12 @@
       '<div style="color:var(--muted);margin-top:6px">' + esc(al.artist) + '</div>' +
       '<div style="color:var(--muted);margin-top:2px">' + (al.year || '') + ' • ' + al.count + ' songs</div></div></div>' +
       '<button class="btn block" data-action="play-all" style="margin:16px 0 8px">▶ Play album</button>' +
-      '<div class="vlist">' + al.songs.map(function (s, i) { return songRow(s, al.songs, { index: i + 1, showFav: true }); }).join('') + '</div>';
+      '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' +
+      (function () {
+        var aLay = App.store.get('listLayout') || 'list';
+        if (aLay === 'grid') return '<div class="grid2">' + al.songs.map(function (s) { return vCard(s); }).join('') + '</div>';
+        return '<div class="vlist">' + al.songs.map(function (s, i) { return songRow(s, al.songs, { index: i + 1, showFav: true }); }).join('') + '</div>';
+      })();
     return h;
   };
 
@@ -1437,7 +1453,7 @@
         return ((sg.t || '') + ' ' + (sg.a || '') + ' ' + (sg.h || '')).toLowerCase().indexOf(needle) !== -1;
       });
       if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
-      return '<div class="group"><h3>Songs in this list (' + lr.length + ')</h3><div class="vlist">' + lr.map(function (sg) { return songRow(sg, lr, { showFav: true }); }).join('') + '</div></div>';
+      return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
     }
     if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
     var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
@@ -1454,8 +1470,7 @@
         return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }).join('') + '</div>';
     }
-    h += '<div class="group"><h3>Songs (' + res.length + ')</h3><div class="vlist">' +
-      res.map(function (s) { return songRow(s, res, { showFav: true }); }).join('') + '</div></div>';
+    h += '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Songs (' + res.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(res, res, { showFav: true }) + '</div>';
     return h;
   }
 
@@ -1495,7 +1510,7 @@
       '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button>' +
       '<button class="stat" data-nav="list/singers"><span class="n">♪ ' + singerCount + '</span><span class="l" style="display:block">All Singers</span></button>' +
       '<button class="stat" data-nav="list/albums"><span class="n">▦ ' + albumCount.toLocaleString() + '</span><span class="l" style="display:block">All Albums</span></button></div>' +
-      (hist.length ? '<div class="group"><h3>Recently Played</h3><div class="vlist">' + hist.map(function (s) { return songRow(s, hist, { showFav: true }); }).join('') + '</div></div>' : '');
+      (hist.length ? '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Recently Played</h3>' + layoutToggleBtn() + '</div>' + songListHTML(hist, hist, { showFav: true }) + '</div>' : '');
   };
 
   Screens.playlists = function () {
@@ -1532,7 +1547,8 @@
     App._lastList = songs;
     if (!songs.length) return '<div class="empty"><div class="big">' + heartSvg(false, 44) + '</div>No favorites yet.<br>Tap the heart on any song.</div>';
     return '<button class="btn block" style="margin-bottom:10px" data-action="play-all">▶ Play favorites</button>' +
-      '<div class="vlist">' + songs.map(function (s) { return songRow(s, songs, { showFav: true }); }).join('') + '</div>';
+      '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' +
+      songListHTML(songs, songs, { showFav: true });
   };
 
   Screens.downloads = function () {
@@ -1550,7 +1566,7 @@
       '<div class="setrow"><span class="mid"><span class="t">Offline-only mode</span><span class="s">Show just downloaded songs when there is no signal</span></span>' + toggleHTML('offlineOnly', st.get('offlineOnly')) + '</div>' +
       '<div class="setrow"><span class="mid"><span class="t">Wi-Fi-only downloads</span></span>' + toggleHTML('wifiOnlyDownloads', st.get('wifiOnlyDownloads')) + '</div></div>' +
       (App.player.native ? '' : '<div class="lyr-note">In the web app, downloads are not available (iPhone/Safari limit). Downloading works in the Android app.</div>') +
-      (songs.length ? '<div class="vlist">' + songs.map(function (s) { return songRow(s, songs, {}); }).join('') + '</div>' : '<div class="empty"><div class="big">⬇</div>No downloads yet.</div>');
+      (songs.length ? '<div style="display:flex;justify-content:flex-end;margin-bottom:10px">' + layoutToggleBtn() + '</div>' + songListHTML(songs, songs, {}) : '<div class="empty"><div class="big">⬇</div>No downloads yet.</div>');
   };
 
   Screens.queue = function () {
