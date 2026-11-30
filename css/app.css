@@ -115,7 +115,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .mediacard{width:224px;flex-shrink:0;scroll-snap-align:start;cursor:pointer;background:var(--card);border-radius:13px;overflow:hidden;border:1px solid rgba(255,255,255,.05);text-align:left}
 .grid2 .mediacard{width:100%}
 .mediacard .mthumb{position:relative;display:block;width:100%;aspect-ratio:16/9;background:#101018;overflow:hidden}
-.mediacard .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.mediacard .mthumb img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.8)}
 .mediacard .dur-tag{position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.78);font-size:10.5px;font-weight:700;color:#fff}
 .mediacard .mbody{display:block;padding:9px 10px 11px}
 .mediacard .mtitle{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
