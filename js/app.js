@@ -465,6 +465,9 @@
           App.searchQ = inp.value;
           var res = $('#search-results');
           if (res) res.innerHTML = searchResultsHTML(App.searchQ);
+          // Save the search once the user stops typing (800ms).
+          if (App._recentSaveTimer) clearTimeout(App._recentSaveTimer);
+          App._recentSaveTimer = setTimeout(function () { saveRecentSearch(App.searchQ); }, 800);
         });
         if (App.searchQ) inp.focus();
       }
@@ -1420,6 +1423,32 @@
       return '<button class="setrow" data-action="goto-setting" data-key="' + esc(e.key || '') + '" data-label="' + esc(e.label) + '" data-nav2="' + esc(e.nav || '') + '" data-act="' + esc(e.act || '') + '"><span class="mid"><span class="t">' + esc(e.label) + '</span><span class="s">' + esc(e.group) + (e.sub ? ' • ' + esc(e.sub) : '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('') + '</div>';
   }
+  // Recent searches: saved when the user stops typing (debounced), shown
+  // when the search box is empty so a past search is one tap away.
+  function saveRecentSearch(q) {
+    q = (q || '').trim();
+    if (q.length < 2) return;
+    var list = (App.store.get('recentSearches') || []).slice();
+    var low = q.toLowerCase();
+    list = list.filter(function (x) { return (x || '').toLowerCase() !== low; });
+    list.unshift(q);
+    App.store.set('recentSearches', list.slice(0, 8));
+  }
+  function recentSearchesHTML() {
+    var list = App.store.get('recentSearches') || [];
+    if (!list.length) return '';
+    return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Recent searches</h3>' +
+      '<button class="btn-outline" data-action="clear-recent-searches" style="padding:5px 10px;font-size:11.5px">Clear</button></div>' +
+      list.map(function (q) {
+        return '<button class="setrow" data-action="recent-search" data-q="' + esc(q) + '"><span class="mid"><span class="t">🕐 ' + esc(q) + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      }).join('') + '</div>';
+  }
+  function emptySearchHTML(hint) {
+    // Empty search box: show recent searches if there are any, else the hint.
+    var rec = recentSearchesHTML();
+    if (rec) return rec;
+    return '<div class="empty"><div class="big">🔍</div>' + hint + '</div>';
+  }
   function searchResultsHTML(q) {
     // Contextual search: from Settings search settings; from a singers /
     // albums / songs list search that list; everywhere else the global
@@ -1427,7 +1456,7 @@
     var from = App._searchFrom || {};
     if (from.route === 'settings') return settingsSearchHTML(q);
     if (from.route === 'list' && from.arg && from.arg[0] === 'singers') {
-      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search singers…</div>';
+      if (!q.trim()) return emptySearchHTML('Search singers…');
       var sa = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
         return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
       }).slice(0, 20);
@@ -1437,7 +1466,7 @@
       }).join('') + '</div>';
     }
     if (from.route === 'list' && from.arg && from.arg[0] === 'albums') {
-      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search albums…</div>';
+      if (!q.trim()) return emptySearchHTML('Search albums…');
       var al = App.catalog.visibleAlbums().filter(function (x) {
         return (x.name + ' ' + x.artist).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
       }).slice(0, 20);
@@ -1447,7 +1476,7 @@
       }).join('') + '</div>';
     }
     if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'playlist', 'favorites', 'downloads', 'recently', 'singer', 'album', 'history'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
-      if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search songs in this list…</div>';
+      if (!q.trim()) return emptySearchHTML('Search songs in this list…');
       var needle = q.trim().toLowerCase();
       var lr = App._lastList.filter(function (sg) {
         return ((sg.t || '') + ' ' + (sg.a || '') + ' ' + (sg.h || '')).toLowerCase().indexOf(needle) !== -1;
@@ -1455,7 +1484,7 @@
       if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
       return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
     }
-    if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
+    if (!q.trim()) return emptySearchHTML('Search by song title (English or Hebrew),<br>singer, or album name.');
     var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
     App._lastList = res;
     // v1.22: when Acapella Only is on, most singers are hidden — say so,
@@ -2295,6 +2324,20 @@
     // the whole Settings page — just say who is signed in.
     if (a === 'whoami') { var wu = App.store.get('user'); if (wu) toast('Signed in as ' + wu.username); return; }
     if (a === 'clear-search') { App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
+    if (a === 'recent-search') {
+      // Re-run a recent search: fill the box and show its results.
+      var rq = (d.q || '').trim();
+      if (!rq) return;
+      App.searchQ = rq;
+      var ri = $('#search-input'); if (ri) { ri.value = rq; ri.focus(); }
+      var rr = $('#search-results'); if (rr) rr.innerHTML = searchResultsHTML(rq);
+      return;
+    }
+    if (a === 'clear-recent-searches') {
+      App.store.set('recentSearches', []);
+      var cr = $('#search-results'); if (cr) cr.innerHTML = searchResultsHTML(App.searchQ || '');
+      toast('Recent searches cleared'); return;
+    }
     if (a === 'goto-setting') {
       var nav2 = t.dataset.nav2, key = t.dataset.key, label = t.dataset.label;
       if (t.dataset.act === 'sleep-menu') { openSleepMenu(); return; }
