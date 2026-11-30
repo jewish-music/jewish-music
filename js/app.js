@@ -287,7 +287,16 @@
       if (history.length > 1) { history.back(); }
       else { location.href = 'index.html'; }
     }
-    else App.showExit();
+    else {
+      // The history stack was reset by a page reload (e.g., coming back
+      // from admin.html), so it holds only the current screen — but the
+      // browser history still has the screen before it (Home). Use the
+      // browser history instead of the exit dialog, which belongs to
+      // the homepage only. If there is no browser history at all, go
+      // Home directly so back always lands on the music.
+      if (history.length > 1) { history.back(); }
+      else { App.go('home'); }
+    }
   };
   App.showExit = function () { $('#exitdlg').classList.add('show'); };
   App.hideExit = function () { $('#exitdlg').classList.remove('show'); };
