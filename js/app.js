@@ -14,6 +14,12 @@
     if (document.body) document.body.className = 'theme-' + __jmTheme;
   } catch (e) {}
 
+  // Genre order (his call, from the numbered Genres screenshot): the
+  // tiles on the Genres page and the chips on Home both follow this
+  // order — NOT alphabetical. 1 Chasidish, 2 English, 3 Israeli,
+  // 4 Chasunah, 5 Chill, 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella.
+  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
+
   var App = {
     catalog: null, store: null, api: null, player: null,
     route: 'home', routeArg: null, homeTab: 'music', homeCat: 'All',
@@ -983,8 +989,8 @@
     // Genres section — ONE list, the same 9 genres as the Genres page
     // (after the arrow), and the same behaviour: tapping one opens that
     // genre's page. No separate style chips, no duplicates, no music
-    // note. 'Hasidic' is shown as 'Chasidish'.
-    var genreChips = ['Acapella', 'Chasunah', 'Chasidish', 'Chazzanut', 'Chill', 'English', 'Israeli', 'Kids', 'Women'];
+    // note. 'Hasidic' is shown as 'Chasidish'. Order is GENRE_ORDER.
+    var genreChips = GENRE_ORDER.slice();
     h += '<div class="sec">' + secHead('Genres', 'list/genres') +
       '<div class="catchips">' +
       genreChips.map(function (g) {
@@ -1184,7 +1190,7 @@
         'Chasidish': ['#7a3f3f', '#542a2a'],
         'English': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52']
       };
-      html = '<div class="genre-tiles">' + Object.keys(counts).sort().map(function (g) {
+      html = '<div class="genre-tiles">' + Object.keys(counts).sort(function (a, b) { return GENRE_ORDER.indexOf(a) - GENRE_ORDER.indexOf(b); }).map(function (g) {
         var col = genreColors[g] || ['#4a3a34', '#2e2420'];
         return '<button class="gtile" data-nav="list/genre/' + encodeURIComponent(g) + '" style="background:linear-gradient(135deg,' + col[0] + ',' + col[1] + ')"><span class="n">' + esc(g) + '</span><span class="c">' + counts[g].toLocaleString() + ' songs</span></button>';
       }).join('') + '</div>';
