@@ -118,13 +118,15 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .card .ct{padding:10px 12px}
 .card .ct .t{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .ct .s{color:var(--muted);font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vcard{width:168px;background:var(--card);border-radius:var(--radius);overflow:hidden}
-.vcard .thumb{display:block;position:relative;overflow:hidden;aspect-ratio:1/1;background:var(--card2)}
+.vcard{width:168px;position:relative;aspect-ratio:1/1;border-radius:var(--radius);overflow:hidden}
+.vcard button{position:relative;display:block;width:100%;height:100%;padding:0;text-align:left}
+.vcard .thumb{position:absolute;inset:0;display:block;overflow:hidden;background:var(--card2)}
 .vcard .thumb img{width:100%;height:100%;object-fit:cover}
-.vcard .thumb .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.vcard .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(0,0,0,.8));z-index:1}
+.vcard .thumb .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:2}
 .vcard .thumb .play span{width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
-.vcard .t{font-weight:700;font-size:14px;padding:10px 12px 0;line-height:1.3}
-.vcard .s{color:var(--muted);font-size:12.5px;margin-top:2px;padding:0 12px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcard .t{position:absolute;left:12px;right:12px;bottom:30px;z-index:2;font-weight:700;font-size:14px;color:#fff;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcard .s{position:absolute;left:12px;right:12px;bottom:11px;z-index:2;color:rgba(255,255,255,.85);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* v1.18: big featured video card on the Videos tab */
 .featcard{width:100%;text-align:left}
 .featcard .thumb{display:block;position:relative;border-radius:var(--radius);overflow:hidden;aspect-ratio:16/9;background:var(--card2)}
