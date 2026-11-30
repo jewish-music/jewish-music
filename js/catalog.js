@@ -338,6 +338,52 @@
     });
     return out.slice(0, 100);
   };
+  // Stream E — search lyrics: songs whose bundled lyrics contain the
+  // typed line. catalog.lyrics is videoId -> plain text, or a timed
+  // dict {"t": [[ms, "line"], ...]} (659 entries); admin lyrics edits
+  // are merged into the same map at boot, so they are searched too.
+  // Same filters as song search: women's-voices filter, hidden songs /
+  // singers, and Acapella Only (STRICT per-song title match). Returns
+  // [{song, line}] with the matching lyric line for the snippet, max 10.
+  // The lower-cased lyrics are cached (3,678 entries) and rebuilt when
+  // the lyrics map changes size (admin edits merged in later).
+  Catalog.prototype.searchLyrics = function (q, voiceFilter, hiddenIds, hiddenSingers) {
+    q = (q || '').trim().toLowerCase();
+    if (!q || q.length < 3) return [];
+    var self = this;
+    var keys = Object.keys(this.lyrics || {});
+    if (!this._lyricsLow || this._lyricsLowCount !== keys.length) {
+      this._lyricsLow = {};
+      keys.forEach(function (vid) {
+        var entry = self.lyrics[vid], text = '';
+        if (typeof entry === 'string') text = entry;
+        else if (entry && Array.isArray(entry.t)) {
+          text = entry.t.map(function (pair) { return String(pair[1] == null ? '' : pair[1]); }).join('\n');
+        }
+        if (text) self._lyricsLow[vid] = { low: text.toLowerCase(), text: text };
+      });
+      this._lyricsLowCount = keys.length;
+    }
+    var out = [];
+    keys.forEach(function (vid) {
+      if (out.length >= 10) return;
+      var cached = self._lyricsLow[vid];
+      if (!cached) return;
+      var at = cached.low.indexOf(q);
+      if (at === -1) return;
+      var song = self.songById(vid);
+      if (!song) return;
+      if (voiceFilter === 'hide-women' && hasWomensVoice(song.sex)) return;
+      if (hiddenIds && hiddenIds[vid]) return;
+      if (isHiddenSinger(song.artist, hiddenSingers)) return;
+      if (!self._passesAcapella(song)) return;
+      var lineStart = cached.text.lastIndexOf('\n', at) + 1;
+      var lineEnd = cached.text.indexOf('\n', at);
+      if (lineEnd === -1) lineEnd = cached.text.length;
+      out.push({ song: song, line: cached.text.slice(lineStart, lineEnd).trim() });
+    });
+    return out;
+  };
   // Merge admin-added songs (from the backend overlay) into the catalog.
   // Rows: {videoId, title, singer, album, kind}. The singer is resolved to an
   // existing artist by name when possible; otherwise a synthetic artist entry
