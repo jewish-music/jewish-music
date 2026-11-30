@@ -237,7 +237,12 @@
   Catalog.prototype._passesAcapella = function (s) {
     if (!this.acapellaOnly) return true;
     var t = ((s.title || '') + ' ' + (s.album || '') + ' ' + (s.search || '')).toLowerCase();
-    return /\b(acapella|acappella|a cappella|vocal)\b/.test(t);
+    // "vocal" alone missed "Vocals" and "Vocally" — songs marked
+    // "(Vocals Only)", "(Vocals)" or "(Vocally)" were hidden when
+    // Acapella Only was on even though they ARE vocal-only. His rule:
+    // any song marked vocal-only or acapella stays on, whatever genre
+    // its artist is in. The artist genre is still NOT used here.
+    return /\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(t);
   };
   Catalog.prototype.songById = function (videoId) {
     for (var i = 0; i < this.songs.length; i++) if (this.songs[i].videoId === videoId) return this.songs[i];
@@ -272,7 +277,7 @@
       if (self.acapellaOnly) {
         var hasAcap = (a.songs || []).some(function (s) {
           var t = ((s[1] || '') + ' ' + (s[5] || '') + ' ' + (s[3] || '')).toLowerCase();
-          return /\b(acapella|acappella|a cappella|vocal)\b/.test(t);
+          return /\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(t);
         });
         if (!hasAcap) return false;
       }
