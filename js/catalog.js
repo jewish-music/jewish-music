@@ -40,8 +40,7 @@
   // Genre overrides (his taps on the reassignment checklist): artistId ->
   // genre. Loaded from Supabase at boot; {} when offline or the table
   // does not exist yet. An explicit genre pick wins over EVERYTHING
-  // (Yiddish rule, raw label, keywords) — it is his word for where
-  // that singer belongs.
+  // (raw label, keywords) — it is his word for where that singer belongs.
   var GENRE_OVERRIDES = {};
   function fetchGenreOverrides() {
     try {
@@ -55,28 +54,6 @@
         return r.json().then(function (rows) {
           var m = {};
           (rows || []).forEach(function (row) { if (row.artist_id && row.genre) m[row.artist_id] = row.genre; });
-          return m;
-        });
-      }).catch(function () { return {}; });
-    } catch (e) { return Promise.resolve({}); }
-  }
-
-  // Yiddish overrides (his Yes/No taps on the checklist page): artistId ->
-  // is_yiddish. Loaded from Supabase at boot; {} when offline or the
-  // table does not exist yet, so the auto rule above is the fallback.
-  var YIDDISH_OVERRIDES = {};
-  function fetchYiddishOverrides() {
-    try {
-      var cfg = (typeof window !== 'undefined' && window.JM_CONFIG) || {};
-      var base = cfg.BACKEND_URL || '', key = cfg.SUPABASE_ANON_KEY || '';
-      if (!base || !key) return Promise.resolve({});
-      return fetch(base + '/rest/v1/yiddish_overrides?select=artist_id,is_yiddish', {
-        headers: { 'apikey': key, 'Authorization': 'Bearer ' + key }
-      }).then(function (r) {
-        if (!r.ok) return {};
-        return r.json().then(function (rows) {
-          var m = {};
-          (rows || []).forEach(function (row) { m[row.artist_id] = !!row.is_yiddish; });
           return m;
         });
       }).catch(function () { return {}; });
@@ -102,13 +79,12 @@
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
   // else Chasidish (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American', 'Women'];
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Chazzanut', 'Kids', 'English', 'Women'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
     if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
     if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
-    if (/\byiddish\b/.test(t)) return 'Yiddish';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
     if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
     // NO nigun check here: 'nigun' appears in almost every Hasidic
@@ -119,24 +95,12 @@
     // to the Chasidish default in assignGenre anyway.
     return null;
   }
-  // Yiddish rule (his call): ANY Yiddish song puts the singer in Yiddish,
-  // even if they sing in another language. Yiddish-ONLY words here — a
-  // word that could be Hebrew does NOT count (no shabbos, torah, baruch,
-  // shalom, etc.). The alphabet/script means nothing: a title in Hebrew
-  // letters can be Hebrew or Yiddish, so only the WORD counts.
-  var YIDDISH_RE = /\b(yiddish|yid|yidden|yiddishe|mame|mamele|mamme|tate|tatele|tatte|bubbe|bubby|bobe|bobbe|zeide|zayde|zeyde|oyfn|pripetchik|tumbalalaika|belz|shtetl|shtetel|shvester|bruder|heim|neshome|gelt|shul)\b/i;
   function assignGenre(a) {
     // Explicit genre pick wins over everything: his tap on the
     // reassignment checklist for this singer. It is his word for
     // where that singer belongs.
     var gov = GENRE_OVERRIDES[a.id];
     if (gov && GENRE_CHIPS.indexOf(gov) !== -1) return gov;
-    // Checklist override wins over everything: his Yes/No tap for this
-    // singer. Yes -> Yiddish. No -> the genre WITHOUT the Yiddish rule
-    // (fall through to the raw label / keyword scan / default below).
-    var ov = YIDDISH_OVERRIDES[a.id];
-    if (ov === true) return 'Yiddish';
-    var skipYiddish = (ov === false);
     // Women: the women.json singers (sex 'f', plus the 'mixed' duets)
     // get their own genre, so they are all in one place instead of
     // scattered across the language and style genres.
@@ -152,14 +116,9 @@
     if (a.g === 'Choirs') return 'Acapella';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
-    // Yiddish takes priority over the raw label and the other keyword
-    // genres below: one Yiddish-only word in any song title (or the
-    // name/hint) and the singer is Yiddish, even if the data labels
-    // them American / Israeli / Chazzanut / Kids. Acapella above stays
-    // first (it is a style, not a language, and moving acapella choirs
-    // out would break the Acapella genre). Skipped when he tapped No
-    // on the checklist for this singer.
-    if (!skipYiddish && YIDDISH_RE.test(hay)) return 'Yiddish';
+    // The data labels the English-language singers 'American'; the
+    // genre is called 'English' now.
+    if (a.g === 'American') return 'English';
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
@@ -182,12 +141,11 @@
     var self = this;
     return Promise.all([
       fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('lyrics.json'),
-      fetchYiddishOverrides(), fetchGenreOverrides()
+      fetchGenreOverrides()
     ]).then(function (res) {
       var men = res[0], women = res[1];
       self.lyrics = res[2] || {};
-      YIDDISH_OVERRIDES = res[3] || {};
-      GENRE_OVERRIDES = res[4] || {};
+      GENRE_OVERRIDES = res[3] || {};
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
       // A channel that never set a photo gets YouTube's generic blue
