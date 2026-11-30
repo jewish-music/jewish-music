@@ -2141,6 +2141,10 @@
     App._lastList = res;
     // Stream E: lyrics search — songs whose bundled lyrics contain the
     // typed line. Same women / hidden / Acapella filters as song search.
+    // jm-v164: lyrics load lazily in the background — make sure they are
+    // loading so a lyrics search finds them (the next keystroke picks
+    // them up once they arrive).
+    try { App.catalog.ensureLyrics(); } catch (e) {}
     var lyr = App.catalog.searchLyrics(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
     // v1.22: when Acapella Only is on, most singers are hidden — say so,
     // or a plain singer like Chaim Horowitz looks "missing" with no clue why.
@@ -4452,6 +4456,10 @@
       App.checkForUpdateBanner();
       if (!location.hash) location.hash = '#/home';
       App.render();
+      // jm-v164: lyrics.json (5 MB) no longer blocks boot — load it in
+      // the background now that Home is up, so it is ready by the time
+      // the Lyrics screen or a lyrics search needs it.
+      try { App.catalog.ensureLyrics(); } catch (e) {}
       // v1.19: App.render() replaces #screen — and #loading lives INSIDE
       // #screen, so it is already gone here. The old unguarded
       // getElementById('loading').style threw "Cannot read properties of
