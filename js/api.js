@@ -293,11 +293,15 @@
       if (!uid) return { error: 'Not signed in' };
       // v1.24 (Task H): the sync doc now carries history too (sliced to
       // 300 before push) and the theme, so a sign-in on another device
-      // restores them. Payload guard: 512 KB cap — history shrinks first,
+      // restores them. Stream H: it also carries the Up Next queue
+      // (store key `queue`, owned by Stream C — read here, never
+      // redefined), sliced to 200, so phone and PC share the queue.
+      // Payload guard: 512 KB cap — history shrinks first,
       // then playlists, so the push can never blow up the row.
       var doc = {
         playlists: s.playlists || [], favorites: s.favorites || {},
         history: (s.history || []).slice(0, 300),
+        queue: (s.queue || []).slice(0, 200),
         settings: {
           voiceFilter: s.voiceFilter, blockVideos: s.blockVideos,
           eqPreset: s.eqPreset, theme: s.theme || 'gold'
@@ -309,6 +313,11 @@
       }
       while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.playlists.length > 1) {
         doc.playlists = doc.playlists.slice(0, Math.floor(doc.playlists.length / 2));
+      }
+      // Stream H: last resort only (a 200-item queue is ~3 KB) — halve
+      // the queue before the push can blow up the row.
+      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.queue.length > 1) {
+        doc.queue = doc.queue.slice(0, Math.floor(doc.queue.length / 2));
       }
       return self._req('POST', '/rest/v1/sync_docs?on_conflict=user_id',
         { user_id: uid, data: doc }, 'resolution=merge-duplicates');
