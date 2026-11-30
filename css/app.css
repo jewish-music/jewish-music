@@ -39,6 +39,8 @@ a{color:inherit;text-decoration:none}
 
 #app{max-width:560px;margin:0 auto;height:100%;height:100dvh;display:flex;flex-direction:column;position:relative;background:var(--bg);overflow:hidden;padding-top:max(env(safe-area-inset-top), 32px)}
 @media(min-width:900px){#app{max-width:720px;border-left:1px solid var(--line);border-right:1px solid var(--line)}}
+@media(min-width:1100px){#app{max-width:1060px}}
+@media(min-width:1500px){#app{max-width:1320px}}
 
 /* ---------- slim back row (the old top Home bar is gone) ---------- */
 #backbar{flex:0 0 auto;display:none;padding:10px 16px 0}
@@ -363,6 +365,8 @@ input[type="search"]::-ms-clear{display:none}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .grid2>*{min-width:0}
 @media(min-width:700px){.grid2{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1100px){.grid2{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1500px){.grid2{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .statgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
 .stat{background:var(--card);border-radius:var(--radius);padding:14px}
 .stat .n{font-size:24px;font-weight:800}
