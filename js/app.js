@@ -201,7 +201,7 @@
   function songRow(song, queueList, opts) {
     opts = opts || {};
     var idx = opts.index != null ? '<span class="idx">' + opts.index + '</span>' : '';
-    return '<button class="songrow" data-play="' + esc(song.videoId) + '">' +
+    return '<button class="songrow" data-play="' + esc(song.videoId) + '"' + (opts.video ? ' data-video="1"' : '') + '>' +
       idx + '<img loading="lazy" src="' + esc(thumb(song)) + '" alt="">' +
       '<span class="mid"><span class="t">' + esc(song.title) + '</span>' +
       '<span class="s" style="display:block">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + ' • ' + fmtDur(song.duration) + '</span></span>' +
@@ -726,6 +726,25 @@
       App.player.playSong(list[0], list);
       App.go('nowplaying'); return;
     }
+    if (action === 'shuffle-list') {
+      // Shuffle the current list (App._lastList) and play it.
+      var shList = App._lastList || [];
+      if (!shList.length) { toast('Nothing to play here yet'); return; }
+      if (!requireLoginOk()) { App.go('signin'); return; }
+      var sh2 = shList.slice();
+      for (var i = sh2.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = sh2[i]; sh2[i] = sh2[j]; sh2[j] = tmp; }
+      App._lastList = sh2;
+      App.player.playMix(sh2);
+      App.go('nowplaying'); return;
+    }
+    if (action === 'toggle-layout') {
+      // Switch list pages between Tab's row layout and the card grid.
+      var cur = App.store.get('listLayout') || 'list';
+      var next = cur === 'list' ? 'grid' : 'list';
+      App.store.set('listLayout', next);
+      toast(next === 'list' ? 'List layout' : 'Grid layout');
+      App.render(); return;
+    }
     if (action === 'shuffle-artist') {
       // v1.24 (Task N): Shuffle on the artist page.
       var shSongs = App.catalog.artistSongs(d.artist);
@@ -1156,7 +1175,26 @@
     } else if (kind === 'videos' || kind === 'featured') {
       title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
       var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024; }).slice(0, 60); setList(vids);
-      html = playAllBtn('▶ Play All') + '<div class="grid2">' + vids.map(videoCard).join('') + '</div>';
+      // Tab's list page: detail-hero header (square thumb + title + Play /
+      // Shuffle) + rows, with a layout switch to the card grid. The layout
+      // choice is global (listLayout in the store) so it applies everywhere.
+      var vLayout = App.store.get('listLayout') || 'list';
+      var vHero = vids.length ? thumb(vids[0]) : '';
+      html = '<div class="detail-hero">' +
+        '<img src="' + esc(vHero) + '" alt="">' +
+        '<div style="flex:1;min-width:0">' +
+        '<h2>' + esc(title) + '</h2>' +
+        '<p>Music videos • ' + vids.length + ' songs</p>' +
+        '<div class="hero-btns">' +
+        '<button class="btn-gold" data-action="play-all">▶ Play</button>' +
+        '<button class="btn-outline" data-action="shuffle-list">⇄ Shuffle</button>' +
+        '<button class="btn-outline" data-action="toggle-layout">' + (vLayout === 'list' ? '⊞ Grid' : '☰ List') + '</button>' +
+        '</div></div></div>';
+      if (vLayout === 'grid') {
+        html += '<div class="grid2">' + vids.map(videoCard).join('') + '</div>';
+      } else {
+        html += '<div class="vlist">' + vids.map(function (s) { return songRow(s, vids, { showFav: true, video: true }); }).join('') + '</div>';
+      }
     } else if (kind === 'genre') {
       var g = arg[1] || ''; title = ''; // v1.18: big header carries the name
       var gs = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return ((c.byId[s.artistId] || {}).g || '') === g; });
@@ -1190,8 +1228,13 @@
                 '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + fmtDur(s.duration) + '</span></button></div>';
             }).join('')) + '</div>';
         }
-        gh += '<div class="sec"><h2 style="font-size:21px;margin-bottom:12px">Songs</h2>' + playAllBtn('▶ Play All') + '<div class="vlist">' +
-          gs.map(function (s) { return songRow(s, gs, { showFav: true }); }).join('') + '</div></div>';
+        // Songs use the global layout (listLayout): Tab's rows, or a card grid.
+        var gLayout = App.store.get('listLayout') || 'list';
+        gh += '<div class="sec"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h2 style="font-size:21px;margin:0">Songs</h2>' +
+          '<button class="btn-outline" data-action="toggle-layout" style="padding:6px 12px;font-size:12px">' + (gLayout === 'list' ? '⊞ Grid' : '☰ List') + '</button></div>' + playAllBtn('▶ Play All') +
+          (gLayout === 'grid'
+            ? '<div class="grid2">' + gs.map(function (s) { return vCard(s); }).join('') + '</div>'
+            : '<div class="vlist">' + gs.map(function (s) { return songRow(s, gs, { showFav: true }); }).join('') + '</div>') + '</div>';
         html = gh;
       }
     } else if (kind === 'genres') {
