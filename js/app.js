@@ -1557,7 +1557,7 @@
     var isVideo = p.mode === 'video';
     var fav = App.store.isFav(song.videoId);
     var st = App.store;
-    var html = '<div class="np-box" id="np-box">' +
+    var html = '<div class="np-box' + (isVideo ? ' video-active' : '') + '" id="np-box">' +
       (isVideo
         ? '<div class="ytwrap" id="np-ytwrap"></div>'
         : '<img class="art" src="' + esc(thumb(song)) + '" alt="">') +
