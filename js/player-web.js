@@ -20,6 +20,7 @@
     this.mode = 'audio'; this.shuffle = false; this.repeat = 'off';
     this.speed = 1; this.quality = 'auto'; this.sleepUntil = 0; this.sleepTimerId = null;
     this.current = null; this._progressId = null; this._pendingPlay = null;
+    this._precachedId = null; // Stream F (21): last videoId precached
     // v1.19: resume state for the Audio/Video toggle. The YouTube iframe
     // must NEVER be moved in the DOM (moving it reloads it and kills
     // playback), so a mode switch recreates the player in the right
@@ -157,6 +158,9 @@
     if (start > 0) this.player.loadVideoById(videoId, start);
     else this.player.loadVideoById(videoId);
     if (isNew) { this._emit('track', {}); this._updateMediaSession(); }
+    // Stream F (21): start resolving the next song in the queue now.
+    var _nxt = this.queue[(this.index + 1) % this.queue.length];
+    if (_nxt && _nxt.videoId && _nxt.videoId !== videoId) this.precache(_nxt.videoId);
     this._emit('state', { playing: true });
   };
   WebPlayer.prototype.playQueue = function (list, index) {
@@ -271,12 +275,59 @@
   WebPlayer.prototype.saveTextFile = function () { return ''; };
   // v1.16: play-next on the web shim — insert after the current index
   // in the shim's own queue (player.js keeps the JS queue in sync).
+  // Stream F (21): pre-cache the next song — preload its cover art and
+  // warm up YouTube's public oEmbed endpoint for it, so the next track
+  // resolves fast even in a dead zone. The IFrame player itself cannot
+  // preload a second video (one player instance), so this warms
+  // everything around it instead. Never throws; never touches playback.
+  WebPlayer.prototype.precache = function (videoId) {
+    if (!videoId || videoId === this._precachedId) return;
+    this._precachedId = videoId;
+    try {
+      var img = new Image();
+      img.src = 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg';
+    } catch (e) {}
+    try {
+      fetch('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json', { mode: 'cors' }).catch(function () {});
+    } catch (e) {}
+  };
   WebPlayer.prototype.playNext = function (videoId, title, artist, album) {
     if (!videoId) return;
     var at = this.index + 1;
     if (at < 0) at = 0;
     if (at > this.queue.length) at = this.queue.length;
     this.queue.splice(at, 0, { videoId: videoId, title: title || '', artist: artist || '', album: album || '' });
+  };
+  // Stream C: "Add to queue" on the web shim — append to the end of
+  // the shim's own queue (player.js keeps the JS queue in sync).
+  WebPlayer.prototype.addToQueue = function (videoId, title, artist, album) {
+    if (!videoId) return;
+    this.queue.push({ videoId: videoId, title: title || '', artist: artist || '', album: album || '' });
+  };
+  // Stream C: move one queue item from index `from` to index `to`
+  // (the final position) in the shim's own queue. The current-song
+  // pointer stays on the same song — same index math as the facade.
+  WebPlayer.prototype.moveInQueue = function (from, to) {
+    if (from == null || to == null || from < 0 || to < 0 || from >= this.queue.length || to >= this.queue.length || from === to) return;
+    var item = this.queue.splice(from, 1)[0];
+    this.queue.splice(to, 0, item);
+    if (this.index === from) this.index = to;
+    else if (from < this.index && to >= this.index) this.index--;
+    else if (from > this.index && to <= this.index) this.index++;
+  };
+  // Stream C: autoplay — append similar songs to the end of the shim's
+  // queue without playing them; the shim's _onEnded calls next() right
+  // after the 'ended' event, which advances onto the first of them.
+  WebPlayer.prototype.appendToQueue = function (list) {
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch (e) { list = []; }
+    }
+    var self = this;
+    (list || []).forEach(function (it) {
+      if (!it) return;
+      if (typeof it === 'string') self.queue.push({ videoId: it });
+      else self.queue.push({ videoId: it.videoId, title: it.title || '', artist: it.artist || '', album: it.album || '' });
+    });
   };
   // v1.21: the web app CAN check for new songs now — the Supabase Edge
   // Function 'youtube' calls YouTube server-side (a browser fetch is
