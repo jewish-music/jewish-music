@@ -79,17 +79,17 @@
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
   // else Chasidish (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
+  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Bands', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
     if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
-    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
+    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Bands';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
     if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
     // NO nigun check here: 'nigun' appears in almost every Hasidic
     // artist's songs, and mapping it to Chasidish let it override the
-    // explicit Bands -> Chasunah and Sephardi -> Israeli style labels
+    // explicit Bands -> Bands and Sephardi -> Israeli style labels
     // below (Hamenagnim, Pharaoh's Daughter and four Sephardi singers
     // landed in Chasidish). Artists with no other signal fall through
     // to the Chasidish default in assignGenre anyway.
@@ -101,6 +101,13 @@
     // where that singer belongs.
     var gov = GENRE_OVERRIDES[a.id];
     if (gov && GENRE_CHIPS.indexOf(gov) !== -1) return gov;
+    // RULE (his call): Women always stay in Women. The Women check is
+    // first (after an explicit override) and no later rule overrides
+    // it — a woman singer never moves into Bands, Choirs, Acapella or
+    // any other genre, even if her name or style matches one. MIXED
+    // (men's + women's voices together, sex 'mixed') always belongs
+    // in Women too — a mixed duet or group is never split out into
+    // the men's genre or the band/choir genre.
     // Women: the women.json singers (sex 'f', plus the 'mixed' duets)
     // get their own genre, so they are all in one place instead of
     // scattered across the language and style genres.
@@ -117,6 +124,12 @@
     if (/\b(acapella|acappella|a cappella|vocal)\b/.test(nameHay)) return 'Acapella';
     if (/\bchoir\b/.test(nameHay)) return 'Choirs';
     if (a.g === 'Choirs') return 'Choirs';
+    // Bands (his call): every band goes to the Bands genre — the old
+    // Chasunah genre was renamed to Bands. A band is any artist whose
+    // data style is Bands or whose name says band/orchestra. Women
+    // bands never reach here: the Women check above returns first.
+    if (a.g === 'Bands') return 'Bands';
+    if (/\b(band|orchestra)\b/.test(nameHay)) return 'Bands';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
     // The data labels the English-language singers 'American'; the
@@ -125,7 +138,6 @@
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
-    if (a.g === 'Bands') return 'Chasunah';
     if (a.g === 'Sephardi') return 'Israeli';
     return 'Chasidish';
   }
