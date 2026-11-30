@@ -102,7 +102,7 @@
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
   // else Chasidish (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American'];
+  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Yiddish', 'Chazzanut', 'Kids', 'American', 'Women'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
@@ -137,6 +137,10 @@
     var ov = YIDDISH_OVERRIDES[a.id];
     if (ov === true) return 'Yiddish';
     var skipYiddish = (ov === false);
+    // Women: the women.json singers (sex 'f', plus the 'mixed' duets)
+    // get their own genre, so they are all in one place instead of
+    // scattered across the language and style genres.
+    if (a.sex === 'f' || a.sex === 'mixed') return 'Women';
     // Acapella is an ARTIST property, not a song property: only the
     // artist name / hint (or a Choirs style) makes an artist an acapella
     // artist. A song title like "(Acapella Version)" must NOT reclassify
