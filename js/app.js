@@ -375,6 +375,23 @@
     }
     var main = $('#screen');
     var fn = Screens[p.route] || Screens.home;
+    // Leaving Now Playing in video mode: the video box (np-ytwrap) is
+    // about to be destroyed by the innerHTML swap below, which kills
+    // the YouTube player and stops the music. Move it to the hidden
+    // holder FIRST (recreated there, same song + position) so the audio
+    // keeps playing while you browse. Coming back to Now Playing in
+    // video mode moves it back into the box via renderNowPlaying.
+    if (p.route !== 'nowplaying' && !App.player.native && App.player._web && App.player._web.current) {
+      try {
+        var _wrap = document.getElementById('np-ytwrap');
+        var _ytEl = document.getElementById('yt-player');
+        if (_wrap && _ytEl && _ytEl.parentNode === _wrap) {
+          var _holder = document.getElementById('yt-holder');
+          if (!_holder) { _holder = document.createElement('div'); _holder.id = 'yt-holder'; _holder.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;left:-9999px;top:0'; document.body.appendChild(_holder); }
+          App.player._web._ensurePlayerIn(_holder);
+        }
+      } catch (e) {}
+    }
     main.innerHTML = fn(p.arg);
     // Back restores the saved position; forward (and first load) starts at the top.
     // A re-render of the SAME screen (e.g. a Settings toggle) keeps the scroll
