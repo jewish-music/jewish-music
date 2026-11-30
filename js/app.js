@@ -17,8 +17,9 @@
   // Genre order (his call, from the numbered Genres screenshot): the
   // tiles on the Genres page and the chips on Home both follow this
   // order — NOT alphabetical. 1 Chasidish, 2 English, 3 Israeli,
-  // 4 Chasunah, 5 Chill, 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella.
-  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
+  // 4 Chasunah, 5 Chill, 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella,
+  // 10 Choirs (choirs get their own genre — they are not acapella-only).
+  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
 
   var App = {
     catalog: null, store: null, api: null, player: null,
@@ -1188,7 +1189,8 @@
         'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
         'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
         'Chasidish': ['#7a3f3f', '#542a2a'],
-        'English': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52']
+        'English': ['#b56a2a', '#7a451a'], 'Women': ['#b05a7a', '#7a3a52'],
+        'Choirs': ['#6b5a8a', '#473a63']
       };
       html = '<div class="genre-tiles">' + Object.keys(counts).sort(function (a, b) { return GENRE_ORDER.indexOf(a) - GENRE_ORDER.indexOf(b); }).map(function (g) {
         var col = genreColors[g] || ['#4a3a34', '#2e2420'];
