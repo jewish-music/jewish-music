@@ -149,6 +149,7 @@
     this.lyrics = {};        // videoId -> plain text
     this.lyricsLoaded = false;   // lyrics.json (5 MB) loads lazily — see ensureLyrics
     this.lyricsPromise = null;
+    this._overridesPromise = null;  // genre overrides load lazily — see ensureGenreOverrides
     this.albums = [];        // {key, artistId, artist, name, year, songs[], cover}
     this.albumsByArtist = {};
     this.loaded = false;
@@ -159,14 +160,17 @@
   // screen up for seconds on every open. They load in the background
   // after Home renders (ensureLyrics), and the Lyrics screen waits for
   // them if they are still loading.
+  // jm-v165: the Supabase genre-overrides fetch is ALSO out of boot now
+  // (it was the one network call in the Promise.all, and a slow network
+  // held the whole app behind it). The catalog loads with the default
+  // genre rules; the overrides are applied a moment later by
+  // ensureGenreOverrides, with a re-render.
   Catalog.prototype.load = function () {
     var self = this;
     return Promise.all([
-      fetchJSON('music.json'), fetchJSON('women.json'),
-      fetchGenreOverrides()
+      fetchJSON('music.json'), fetchJSON('women.json')
     ]).then(function (res) {
       var men = res[0], women = res[1];
-      GENRE_OVERRIDES = res[2] || {};
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
       // A channel that never set a photo gets YouTube's generic blue
@@ -215,6 +219,23 @@
       return self.lyrics;
     });
     return this.lyricsPromise;
+  };
+
+  // Genre overrides (his hand-picked singer -> genre moves) live in
+  // Supabase, so fetching them is a NETWORK call — and it used to sit
+  // in the boot Promise.all, holding the whole app behind a slow
+  // network. It loads after the catalog now: the genres start on the
+  // default rules, the overrides are applied a moment later
+  // (re-assigning each artist's genre), and the caller re-renders.
+  Catalog.prototype.ensureGenreOverrides = function () {
+    var self = this;
+    if (this._overridesPromise) return this._overridesPromise;
+    this._overridesPromise = fetchGenreOverrides().then(function (ov) {
+      GENRE_OVERRIDES = ov || {};
+      self.artists.forEach(function (a) { a.g = assignGenre(a); });
+      return true;
+    }).catch(function () { return false; });
+    return this._overridesPromise;
   };
 
   Catalog.prototype._buildAlbums = function () {
