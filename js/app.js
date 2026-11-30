@@ -1453,7 +1453,7 @@
         return ((sg.t || '') + ' ' + (sg.a || '') + ' ' + (sg.h || '')).toLowerCase().indexOf(needle) !== -1;
       });
       if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
-      return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
+      return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
     }
     if (!q.trim()) return '<div class="empty"><div class="big">🔍</div>Search by song title (English or Hebrew),<br>singer, or album name.</div>';
     var res = App.catalog.search(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
@@ -1470,7 +1470,7 @@
         return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }).join('') + '</div>';
     }
-    h += '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Songs (' + res.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(res, res, { showFav: true }) + '</div>';
+    h += '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs (' + res.length + ')</h3>' + layoutToggleBtn() + '</div>' + songListHTML(res, res, { showFav: true }) + '</div>';
     return h;
   }
 
@@ -1510,7 +1510,7 @@
       '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button>' +
       '<button class="stat" data-nav="list/singers"><span class="n">♪ ' + singerCount + '</span><span class="l" style="display:block">All Singers</span></button>' +
       '<button class="stat" data-nav="list/albums"><span class="n">▦ ' + albumCount.toLocaleString() + '</span><span class="l" style="display:block">All Albums</span></button></div>' +
-      (hist.length ? '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between"><h3 style="margin:0">Recently Played</h3>' + layoutToggleBtn() + '</div>' + songListHTML(hist, hist, { showFav: true }) + '</div>' : '');
+      (hist.length ? '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Recently Played</h3>' + layoutToggleBtn() + '</div>' + songListHTML(hist, hist, { showFav: true }) + '</div>' : '');
   };
 
   Screens.playlists = function () {
