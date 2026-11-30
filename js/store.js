@@ -30,6 +30,7 @@
     playlists: [],                  // {id, name, songs:[videoId], created}
     downloads: {},                  // videoId -> {size, date}
     history: [],                    // {videoId, at, finished}
+    recentSearches: [],             // recent search queries, most recent first (max 8)
     hiddenSongs: {}, hiddenArtists: {},
     curated: [],                    // admin curated playlists (from backend overlay)
     banner: '',                     // admin announcement banner (from overlay)
