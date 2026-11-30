@@ -4,7 +4,7 @@
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v139';
+var CACHE = 'jm-v140';
 
 var DATA_URLS = [
   'data/music.json',
