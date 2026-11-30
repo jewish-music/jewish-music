@@ -16,6 +16,13 @@
     audioQualityWifi: 'high', audioQualityMobile: 'medium',
     dataSaver: false, offlineOnly: false, wifiOnlyDownloads: false,
     acapellaOnly: false, autoQueue: true, keepAwake: false,
+    // Stream C: keep playing similar songs when a list ends. The native
+    // player already auto-queues (PlayerManager.autoQueueMore, driven by
+    // autoQueue); this key is the JS-side switch for the web/PC player,
+    // and the toggle on the Up Next screen. It follows autoQueue unless
+    // the user already picked it (see the constructor below).
+    autoplay: true,
+    queue: [],                     // Stream C: Up Next queue, array of videoIds (persisted so another stream can sync it across devices)
     monoAudio: false, balance: 0, playbackSpeed: 1,
     autoPauseDisconnect: true, headsetDoubleTap: 'next', headsetTripleTap: 'prev',
     videoQuality: 'auto', requireLogin: false,
@@ -31,22 +38,34 @@
     downloads: {},                  // videoId -> {size, date}
     history: [],                    // {videoId, at, finished}
     recentSearches: [],             // recent search queries, most recent first (max 8)
+    listSort: 'default',            // Stream A: 'default' | 'title' | 'singer' | 'newest' | 'longest'
     hiddenSongs: {}, hiddenArtists: {},
+    songRatings: {},                // Stream D: videoId -> 'up' | 'down' (thumbs train the mixes)
     curated: [],                    // admin curated playlists (from backend overlay)
     banner: '',                     // admin announcement banner (from overlay)
     user: null,                     // {username, token, isAdmin}
-    activity: []                    // local activity log (admin view mirrors backend)
+    activity: [],                    // local activity log (admin view mirrors backend)
+    // Stream G: taste + private listening + time-of-day Home.
+    privateSession: false,          // when ON, plays are NOT recorded in history
+    tasteBans: {},                  // banned artistId/videoId -> true (kept out of mixes)
+    excludedFromTaste: {},          // videoId -> true (one listen taken out of taste/stats)
+    timeOfDayHome: true             // Home suggestions shift with the time of day
   };
 
   function Store() {
     this.data = JSON.parse(JSON.stringify(DEFAULTS));
+    var saved = null;
     try {
       var raw = localStorage.getItem(KEY);
       if (raw) {
-        var saved = JSON.parse(raw);
+        saved = JSON.parse(raw);
         Object.keys(saved).forEach(function (k) { this.data[k] = saved[k]; }.bind(this));
       }
     } catch (e) { /* private mode etc. — run in memory */ }
+    // Stream C: autoplay defaults to the autoQueue setting (ON unless the
+    // user turned Auto-Queue off) — but only when no explicit autoplay
+    // choice was ever saved, so a saved choice is never overwritten.
+    if (!saved || !('autoplay' in saved)) this.data.autoplay = this.data.autoQueue !== false;
   }
   Store.prototype.save = function () {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) {}
@@ -60,6 +79,21 @@
     if (this.data.favorites[id]) delete this.data.favorites[id];
     else this.data.favorites[id] = true;
     this.save(); return !!this.data.favorites[id];
+  };
+
+  // --- song ratings (thumbs up / down) — train the mixes ---
+  // 'up' boosts the song's artist/genre in future mixes; 'down' hides
+  // the song from every mix. Editable later on the Taste page (another
+  // stream reads this key — this store only keeps it).
+  Store.prototype.getRating = function (id) {
+    return (this.data.songRatings || {})[id] || '';
+  };
+  Store.prototype.rateSong = function (id, rating) {
+    if (!id) return '';
+    this.data.songRatings = this.data.songRatings || {};
+    if (rating === 'up' || rating === 'down') this.data.songRatings[id] = rating;
+    else delete this.data.songRatings[id];
+    this.save(); return this.data.songRatings[id] || '';
   };
 
   // --- playlists (unlimited) ---
@@ -116,6 +150,9 @@
 
   // --- history / Smart Mixes ---
   Store.prototype.recordPlay = function (videoId, finished) {
+    // Stream G: Private session — when ON, listening is NOT recorded in
+    // history, so it cannot affect mixes, stats or recommendations.
+    if (this.data.privateSession) return;
     this.data.history.unshift({ videoId: videoId, at: Date.now(), finished: !!finished });
     if (this.data.history.length > 500) this.data.history.length = 500;
     this.save();
@@ -132,6 +169,15 @@
         // Same rule as the catalog: 'f' AND 'mixed' (duets) carry women's voices.
         if (vf === 'hide-women' && (s.sex === 'f' || s.sex === 'mixed')) return false;
         if (hidden[s.videoId]) return false;
+        // Stream G: banned artists/songs never reach a mix, a listen the
+        // user took out of their taste never counts, and a song they
+        // thumbed down (songRatings, owned by Stream D — read only) is
+        // kept out of mixes too.
+        var bans = self.data.tasteBans || {};
+        if (bans[s.videoId] || bans[s.artistId]) return false;
+        if ((self.data.excludedFromTaste || {})[s.videoId]) return false;
+        var ratings = self.data.songRatings || {};
+        if (ratings[s.videoId] === 'down') return false;
         // v1.16: hidden singers must not resurface in mixes either.
         if (hiddenArtists) {
           var an = String(s.artist || '').toLowerCase();
@@ -142,10 +188,80 @@
           }
         }
         // v1.16: Sefira Acapella Only applies to mixes too.
-        if (self.data.acapellaOnly &&
-            ((catalog.byId[s.artistId] || {}).g || '') !== 'Acapella') return false;
+        // Stream D: STRICT per-song title match (the catalog's rule) —
+        // the old genre check let non-acapella songs from acapella
+        // artists through and hid acapella songs from other artists.
+        if (self.data.acapellaOnly) {
+          var at = ((s.title || '') + ' ' + (s.album || '') + ' ' + (s.search || '')).toLowerCase();
+          if (!/\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(at)) return false;
+        }
         return true;
       });
+    }
+    // --- Stream D: thumbs-up boost + discovery helpers ---
+    // A thumbs up boosts the song's artist (+2) and genre (+1) in the
+    // mixes below. A thumbs down already removed the song in vis().
+    var ratingsD = self.data.songRatings || {};
+    var upArtists = {}, upGenres = {};
+    Object.keys(ratingsD).forEach(function (id) {
+      if (ratingsD[id] !== 'up') return;
+      var rs = catalog.songById(id); if (!rs) return;
+      upArtists[rs.artistId] = true;
+      var rg = (catalog.byId[rs.artistId] || {}).g; if (rg) upGenres[rg] = true;
+    });
+    function scoreUp(s) {
+      return (upArtists[s.artistId] ? 2 : 0) + (upGenres[(catalog.byId[s.artistId] || {}).g] ? 1 : 0);
+    }
+    // Shuffle, then float liked artists/genres to the front — but cap
+    // the boost at 8 songs: one liked artist with a big catalog would
+    // otherwise take over the whole mix.
+    function capBoost(list) {
+      // list is already in its desired order (shuffled, or seeded for
+      // Discover Weekly) — just move at most 8 liked songs to the front,
+      // keeping the rest of the order untouched.
+      var head = [], rest = [], n = 0;
+      list.forEach(function (s) {
+        if (scoreUp(s) > 0 && n < 8) { head.push(s); n++; } else rest.push(s);
+      });
+      return head.concat(rest);
+    }
+    // Shuffle, then lead with at most 8 liked songs (liked artist or
+    // genre). NOTE: no score sort — sorting the whole list by score let
+    // one liked artist with a big catalog take over the entire mix, and
+    // plain shuffling diluted the boost to nothing in a big pool.
+    function boostUp(list) {
+      var liked = [], rest = [];
+      list.forEach(function (s) { (scoreUp(s) > 0 ? liked : rest).push(s); });
+      var head = shuffle(liked).slice(0, 8);
+      var headIds = {};
+      head.forEach(function (s) { headIds[s.videoId] = 1; });
+      var tail = shuffle(rest.concat(liked.filter(function (s) { return !headIds[s.videoId]; })));
+      return head.concat(tail);
+    }
+    function uniqSongs(list) {
+      var seen = {}, out = [];
+      list.forEach(function (s) { if (s && !seen[s.videoId]) { seen[s.videoId] = 1; out.push(s); } });
+      return out;
+    }
+    // ISO week key, e.g. "2026-W49": Discover Weekly is seeded from it,
+    // so the mix is stable all week and refreshes when the week changes
+    // — no stored state needed.
+    function weekKey(d) {
+      d = d || new Date();
+      var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      var day = (t.getUTCDay() + 6) % 7; // Mon=0
+      t.setUTCDate(t.getUTCDate() - day + 3); // Thursday of this week
+      var first = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+      var fday = (first.getUTCDay() + 6) % 7;
+      first.setUTCDate(first.getUTCDate() - fday + 3);
+      var week = 1 + Math.round((t - first) / (7 * 24 * 3600 * 1000));
+      return t.getUTCFullYear() + '-W' + (week < 10 ? '0' + week : week);
+    }
+    // Deterministic order from a seed string: same seed + same songs =
+    // same order, so Discover Weekly does not reshuffle on every render.
+    function seededOrder(list, seed) {
+      function h(str) { var x = 2166136261; for (var i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; }
+      return list.slice().sort(function (a, b) { return h(seed + a.videoId) - h(seed + b.videoId); });
     }
     var favIds = Object.keys(this.data.favorites);
     var favSongs = vis(favIds.map(function (id) { return catalog.songById(id); }).filter(Boolean));
@@ -162,6 +278,7 @@
       // Most-played artist (from history) fills the mix up to 20.
       var counts = {};
       this.data.history.forEach(function (h) {
+        if ((self.data.excludedFromTaste || {})[h.videoId]) return;
         var s = catalog.songById(h.videoId); if (!s) return;
         counts[s.artistId] = (counts[s.artistId] || 0) + 1;
       });
@@ -175,11 +292,15 @@
     }
     // v1.15: "New & Fresh" is the newest songs by year, newest first
     // (it used to be shuffled, and it ignored the voice filter).
-    var latest = catalog.latestReleases(20, vf, hidden, this.data.hiddenArtists);
+    var latest = catalog.latestReleases(20, vf, hidden, this.data.hiddenArtists)
+      // Stream D: latestReleases bypasses vis(), so thumbed-down songs
+      // must be filtered out here too.
+      .filter(function (s) { return (self.data.songRatings || {})[s.videoId] !== 'down'; });
     if (latest.length) mixes.push({ id: 'mix-new', title: 'New & Fresh', sub: 'The latest releases', emoji: '✦', songs: latest.map(function (s) { return s.videoId; }) });
     // Genre mix from history
     var genres = {};
     this.data.history.forEach(function (h) {
+      if ((self.data.excludedFromTaste || {})[h.videoId]) return;
       var s = catalog.songById(h.videoId); if (!s) return;
       var g = (catalog.byId[s.artistId] || {}).g || 'Other';
       genres[g] = (genres[g] || 0) + 1;
@@ -187,8 +308,64 @@
     var topGenre = Object.keys(genres).sort(function (a, b) { return genres[b] - genres[a]; })[0];
     if (topGenre) {
       var gs = vis(catalog.songs.filter(function (s) { return ((catalog.byId[s.artistId] || {}).g || 'Other') === topGenre; }));
-      if (gs.length > 5) mixes.push({ id: 'mix-genre', title: topGenre + ' Mix', sub: 'Songs in the style you play most', emoji: '♫', songs: shuffle(gs).slice(0, 60).map(function (s) { return s.videoId; }) });
+      if (gs.length > 5) mixes.push({ id: 'mix-genre', title: topGenre + ' Mix', sub: 'Songs in the style you play most', emoji: '♫', songs: boostUp(gs).slice(0, 60).map(function (s) { return s.videoId; }) });
     }
+    // --- Stream D: Discovery mixes ---
+    // One visible pool for all of them: vis() already applied the
+    // women's-voices filter, hidden songs/artists, thumbs down and
+    // Acapella Only (STRICT), and uniqSongs drops duet duplicates.
+    var allVis = uniqSongs(vis(catalog.songs));
+    // 13. Discover Weekly: songs he has NEVER played (not in history),
+    // 30 of them, seeded by the ISO week — stable all week, fresh the
+    // next week. Liked artists/genres float to the front.
+    var wk = weekKey();
+    var played = {};
+    this.data.history.forEach(function (hh) { played[hh.videoId] = true; });
+    var unplayed = allVis.filter(function (s) { return !played[s.videoId]; });
+    if (unplayed.length) {
+      var dw = capBoost(seededOrder(unplayed, 'discover-weekly:' + wk));
+      mixes.push({ id: 'mix-discover-weekly', title: 'Discover Weekly', sub: 'Songs you haven\'t heard yet • ' + wk, emoji: '✦', songs: dw.slice(0, 30).map(function (s) { return s.videoId; }) });
+    }
+    // 14. New Releases: songs from the CURRENT year. The catalog carries
+    // a real year per song (field[6]) — no proxy needed. (The older
+    // "New & Fresh" mix is newest-first from 2024+; this one is this
+    // year's songs only, shuffled.) Falls back to the last two years
+    // if this year ever has nothing visible.
+    var thisYear = new Date().getFullYear();
+    var fresh = allVis.filter(function (s) { return s.year === thisYear; });
+    var freshLabel = String(thisYear);
+    if (!fresh.length) {
+      fresh = allVis.filter(function (s) { return s.year >= thisYear - 1; });
+      freshLabel = (thisYear - 1) + '–' + thisYear;
+    }
+    if (fresh.length) {
+      mixes.push({ id: 'mix-new-releases', title: 'New Releases', sub: 'Fresh songs from ' + freshLabel, emoji: '✦', songs: shuffle(fresh).slice(0, 40).map(function (s) { return s.videoId; }) });
+    }
+    // 15. Mood & activity mixes. Signal: the catalog genre (Chill,
+    // Chazzanut, Bands, Chasidish, English, Israeli) plus title/album
+    // keywords — the keywords let singers in the Women genre join a
+    // mood when the song itself fits (e.g. a freilach song in Party).
+    // A mood with fewer than 3 visible songs is skipped, never shown
+    // near-empty (with Acapella Only on, some moods have almost nothing).
+    var MOODS = [
+      { id: 'mood-workout', title: 'Workout', genres: ['Bands', 'Chasidish'], kw: /freilach|freilich|dance|simcha|hora|party|lechaim/, sub: 'High-energy songs to move to' },
+      { id: 'mood-relax', title: 'Relax', genres: ['Chill', 'Chazzanut'], kw: /relax|calm|lullaby|peaceful|soothing|slow/, sub: 'Slow it down' },
+      { id: 'mood-focus', title: 'Focus', genres: ['Chazzanut', 'Chill'], kw: /nigun|niggun|meditat|focus|study/, sub: 'Calm songs to concentrate to' },
+      { id: 'mood-sleep', title: 'Sleep', genres: ['Chill', 'Chazzanut'], kw: /lullaby|sleep|good night|layla|dream|shema/, minDur: 180, sub: 'Gentle songs for bedtime' },
+      { id: 'mood-commute', title: 'Commute', genres: ['English', 'Israeli'], kw: /road|drive|journey|travel|on the road/, sub: 'Sing along on the way' },
+      { id: 'mood-party', title: 'Party', genres: ['Bands'], kw: /freilach|freilich|simcha|chasunah|chassunah|dance|wedding|chuppah|party|hora/, sub: 'Freilach songs for a simcha' }
+    ];
+    MOODS.forEach(function (mo) {
+      var pool = allVis.filter(function (s) {
+        var g = (catalog.byId[s.artistId] || {}).g;
+        var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
+        if (mo.genres.indexOf(g) === -1 && !mo.kw.test(hay)) return false;
+        if (mo.minDur && s.duration < mo.minDur) return false;
+        return true;
+      });
+      if (pool.length < 3) return;
+      mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: boostUp(pool).slice(0, 30).map(function (s) { return s.videoId; }) });
+    });
     // Fallback when there is no history yet: a starter mix from the whole catalog.
     if (!mixes.length) {
       var all = vis(catalog.songs);
