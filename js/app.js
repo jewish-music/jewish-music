@@ -1018,7 +1018,7 @@
     // (Tab's web app shows only the category grid then).
     if (App.homeCat !== 'All') return h + homeCatHTML();
     // v1.18: Genres is the FIRST thing on Home, before Smart Mixes.
-    h += '<div class="sec">' + secHead('Smart Mixes For You', 'list/mixes') +
+    h += '<div class="sec">' + secHead('Smart Mixes For You') +
       rowX(mixes.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
     if (curated.length) {
       h += '<div class="sec">' + secHead('Curated Playlists', 'list/curated') +
