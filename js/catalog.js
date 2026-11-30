@@ -79,7 +79,7 @@
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
   // else Chasidish (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
+  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
@@ -106,14 +106,17 @@
     // scattered across the language and style genres.
     if (a.sex === 'f' || a.sex === 'mixed') return 'Women';
     // Acapella is an ARTIST property, not a song property: only the
-    // artist name / hint (or a Choirs style) makes an artist an acapella
-    // artist. A song title like "(Acapella Version)" must NOT reclassify
-    // a whole band (8th Day) as acapella — that let ALL their songs
-    // through the Acapella Only filter. Acapella is checked here, on the
-    // name only, and is NOT in genreFromText below.
+    // artist name / hint makes an artist an acapella artist. A song
+    // title like "(Acapella Version)" must NOT reclassify a whole band
+    // (8th Day) as acapella — that let ALL their songs through the
+    // Acapella Only filter. Acapella is checked here, on the name only,
+    // and is NOT in genreFromText below. Choirs are NOT acapella-only
+    // (they sing with music too), so they get their own genre instead
+    // of being forced into Acapella.
     var nameHay = ((a.n || '') + ' ' + (a.h || '')).toLowerCase();
-    if (/\b(acapella|acappella|a cappella|vocal|choir)\b/.test(nameHay)) return 'Acapella';
-    if (a.g === 'Choirs') return 'Acapella';
+    if (/\b(acapella|acappella|a cappella|vocal)\b/.test(nameHay)) return 'Acapella';
+    if (/\bchoir\b/.test(nameHay)) return 'Choirs';
+    if (a.g === 'Choirs') return 'Choirs';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
     // The data labels the English-language singers 'American'; the
