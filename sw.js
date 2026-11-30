@@ -4,7 +4,7 @@
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v136';
+var CACHE = 'jm-v137';
 
 var DATA_URLS = [
   'data/music.json',
@@ -85,8 +85,14 @@ self.addEventListener('fetch', function (event) {
     );
   } else if (isShell(url)) {
     // Shell + code: network-first so updates reach the user, cache fallback.
+    // cache:'no-cache' revalidates with the server every time — a plain
+    // fetch can return a stale copy from the CDN / browser HTTP cache
+    // (GitHub Pages sets max-age=600), so the user kept seeing the old
+    // version even after closing and reopening the app. With no-cache the
+    // server answers 304 (use the cached copy) when nothing changed, or
+    // 200 with the new file when it did — updates reach the phone at once.
     event.respondWith(
-      fetch(req).then(function (res) {
+      fetch(req, { cache: 'no-cache' }).then(function (res) {
         if (res && res.ok) {
           var copy = res.clone();
           caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
