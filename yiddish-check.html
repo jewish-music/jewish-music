@@ -168,7 +168,10 @@
   }
 
   // --- auto genre: EXACTLY the catalog.js rule, minus the overrides ---
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Chazzanut', 'Kids', 'English', 'Women'];
+  // Genre order (his call, from the numbered Genres screenshot):
+  // 1 Chasidish, 2 English, 3 Israeli, 4 Chasunah, 5 Chill, 6 Women,
+  // 7 Kids, 8 Chazzanut, 9 Acapella.
+  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
