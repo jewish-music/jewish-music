@@ -17,9 +17,10 @@
   // Genre order (his call, from the numbered Genres screenshot): the
   // tiles on the Genres page and the chips on Home both follow this
   // order — NOT alphabetical. 1 Chasidish, 2 English, 3 Israeli,
-  // 4 Chasunah, 5 Chill, 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella,
-  // 10 Choirs (choirs get their own genre — they are not acapella-only).
-  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
+  // 4 Bands (was Chasunah — renamed, all bands live here), 5 Chill,
+  // 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella, 10 Choirs (choirs get
+  // their own genre — they are not acapella-only).
+  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Bands', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
 
   var App = {
     catalog: null, store: null, api: null, player: null,
@@ -897,7 +898,7 @@
         return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
       }).join('') + '</div>';
     }
-    h += '<button class="setrow" data-nav="list/genres" style="margin-top:18px"><span class="ic">♪</span><span class="mid"><span class="t">Browse by mood — Chasunah, Chasidish, Chill…</span><span class="s">The mood genres live here too</span></span><span class="chev">' + chevSvg() + '</span></button>';
+    h += '<button class="setrow" data-nav="list/genres" style="margin-top:18px"><span class="ic">♪</span><span class="mid"><span class="t">Browse by mood — Bands, Chasidish, Chill…</span><span class="s">The mood genres live here too</span></span><span class="chev">' + chevSvg() + '</span></button>';
     return h;
   }
 
@@ -1185,7 +1186,7 @@
       // v1.18: tiles, not plain rows — the approved mockup (muted
       // professional gradients, genre name + song count).
       var genreColors = {
-        'Acapella': ['#5b4a8a', '#3d2f66'], 'Chasunah': ['#8a6a3b', '#5f4526'],
+        'Acapella': ['#5b4a8a', '#3d2f66'], 'Bands': ['#8a6a3b', '#5f4526'],
         'Chazzanut': ['#4a6b8a', '#2f4a63'], 'Chill': ['#3f7a6e', '#2a554c'],
         'Israeli': ['#6b8a4a', '#465e2f'], 'Kids': ['#8a4a6b', '#5f2f47'],
         'Chasidish': ['#7a3f3f', '#542a2a'],
