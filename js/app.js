@@ -887,7 +887,7 @@
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
       '<button class="home-icbtn" data-action="toggle-drawer" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
       (u
-        ? '<button class="signin-pill signed" data-nav="account">' + esc(u.username) + '</button>'
+        ? '<button class="signin-pill signed" data-action="whoami">' + esc(u.username) + '</button>'
         : '<button class="signin-pill" data-nav="signin">Sign In</button>') +
       '</div>' +
       '<div class="home-mode">' +
@@ -2228,6 +2228,9 @@
     var t = e.target.closest('[data-action]');
     if (!t) return;
     var a = t.dataset.action, d = t.dataset;
+    // Tapping the username pill when already signed in must NOT open
+    // the whole Settings page — just say who is signed in.
+    if (a === 'whoami') { var wu = App.store.get('user'); if (wu) toast('Signed in as ' + wu.username); return; }
     if (a === 'clear-search') { App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
     if (a === 'goto-setting') {
       var nav2 = t.dataset.nav2, key = t.dataset.key, label = t.dataset.label;
