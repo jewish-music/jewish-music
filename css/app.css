@@ -123,8 +123,8 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .vcard .thumb{position:absolute;inset:0;display:block;overflow:hidden;background:var(--card2)}
 .vcard .thumb img{width:100%;height:100%;object-fit:cover}
 .vcard .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(0,0,0,.8));z-index:1}
-.vcard .thumb .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:2}
-.vcard .thumb .play span{width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
+.vcard .thumb .play{position:absolute;top:10px;right:10px;z-index:2}
+.vcard .thumb .play span{width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .vcard .t{position:absolute;left:12px;right:12px;bottom:30px;z-index:2;font-weight:700;font-size:14px;color:#fff;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vcard .s{position:absolute;left:12px;right:12px;bottom:11px;z-index:2;color:rgba(255,255,255,.85);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* v1.18: big featured video card on the Videos tab */
@@ -445,8 +445,12 @@ input[type="search"]::-ms-clear{display:none}
 .mixcard-lg .mix-txt{position:absolute;left:14px;right:14px;bottom:12px;z-index:2;display:flex;flex-direction:column}
 .mixcard-lg .mix-txt .t{font-weight:800;font-size:17px;color:#fff;line-height:1.25}
 .mixcard-lg .mix-txt .s{font-size:13px;color:rgba(255,255,255,.8);margin-top:3px}
-/* Video cards (v1.24, Task C): duration badge bottom-right on the art. */
-.vcard .thumb .dur-badge,.featcard .thumb .dur-badge{position:absolute;right:8px;bottom:8px;z-index:2;
+/* Video cards (v1.24, Task C): duration badge — top-left on vcards (the
+   title/subtitle now sit on the picture at the bottom), bottom-right on
+   the big featured card where the text sits below the art. */
+.vcard .thumb .dur-badge{position:absolute;left:8px;top:8px;z-index:2;
+  background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px}
+.featcard .thumb .dur-badge{position:absolute;right:8px;bottom:8px;z-index:2;
   background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px}
 /* Quick Picks: 4-row sideways horizontal grid (Tab's web app). */
 .qp-grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(4,auto);grid-auto-columns:minmax(250px,80%);
