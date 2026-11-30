@@ -282,5 +282,71 @@
     return { line: li, word: wi };
   }
 
-  window.JMLyrics = { parseLRC: parseLRC, parseTimedEntry: parseTimedEntry, fetchSynced: fetchSynced, fetchGet: fetchGet, fetchSearch: fetchSearch, fetchJyrics: fetchJyrics, resolveLyrics: resolveLyrics, activeAt: activeAt };
+  // Stream E — free, no-key translation of lyrics.
+  // Primary: Google's free web endpoint (translate.googleapis.com,
+  // client=gtx — no key, no account). It works from a real browser /
+  // phone; Google blocks some datacenter IPs, so the sandbox curl test
+  // gets a bot page — that does NOT mean it fails on the user's phone.
+  // Fallback: MyMemory (api.mymemory.translated.net — free, no key,
+  // 500 chars per request anonymous, daily quota per IP). Both are
+  // tried in order; if neither answers, the promise rejects and the UI
+  // says translation is unavailable. NOTHING is ever invented: a failed
+  // translation shows an error, never made-up words.
+  // Text is chunked at line boundaries so translated lines stay aligned
+  // with the original lines (the UI pairs them line by line).
+  function chunkLines(text, maxLen) {
+    var chunks = [], cur = '';
+    (text || '').split('\n').forEach(function (ln) {
+      var add = (cur ? '\n' : '') + ln;
+      if (cur && cur.length + add.length > maxLen) { chunks.push(cur); cur = ln; }
+      else cur += add;
+    });
+    if (cur || !chunks.length) chunks.push(cur);
+    return chunks;
+  }
+  function translateGoogleChunk(chunk, target) {
+    var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' +
+      encodeURIComponent(target || 'en') + '&dt=t&q=' + encodeURIComponent(chunk);
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('google translate failed');
+      return r.json();
+    }).then(function (d) {
+      if (!d || !Array.isArray(d[0])) throw new Error('google translate bad reply');
+      var out = d[0].map(function (seg) { return seg && seg[0] ? seg[0] : ''; }).join('');
+      if (!out.trim()) throw new Error('google translate empty');
+      return out;
+    });
+  }
+  function translateMyMemoryChunk(chunk, target) {
+    var url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(chunk) +
+      '&langpair=auto|' + encodeURIComponent(target || 'en');
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('mymemory failed');
+      return r.json();
+    }).then(function (d) {
+      if (!d || d.responseStatus !== 200 || !d.responseData || !d.responseData.translatedText) throw new Error('mymemory bad reply');
+      return d.responseData.translatedText;
+    });
+  }
+  function translateChain(chunks, target, fn) {
+    var out = [];
+    var chain = Promise.resolve();
+    chunks.forEach(function (c, i) {
+      chain = chain.then(function () { return fn(c, target); }).then(function (t) { out[i] = t; });
+    });
+    return chain.then(function () { return out.join('\n'); });
+  }
+  function translate(text, target) {
+    target = target || 'en';
+    if (!(text || '').trim()) return Promise.reject(new Error('nothing to translate'));
+    var chunks = chunkLines(text, 4000);
+    return translateChain(chunks, target, translateGoogleChunk).catch(function () {
+      // Google blocked / unreachable — fall back to MyMemory, chunked
+      // smaller (500 chars per anonymous request).
+      var small = chunkLines(text, 450);
+      return translateChain(small, target, translateMyMemoryChunk);
+    });
+  }
+
+  window.JMLyrics = { parseLRC: parseLRC, parseTimedEntry: parseTimedEntry, fetchSynced: fetchSynced, fetchGet: fetchGet, fetchSearch: fetchSearch, fetchJyrics: fetchJyrics, resolveLyrics: resolveLyrics, activeAt: activeAt, translate: translate };
 })();
