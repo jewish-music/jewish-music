@@ -397,11 +397,6 @@
     document.querySelectorAll('#sidebar .sb-item').forEach(function (b) {
       b.classList.toggle('on', b.dataset.sb === p.route);
     });
-    var sbSign = $('#sb-signin');
-    if (sbSign) {
-      var sdu = App.store.get('user');
-      sbSign.textContent = sdu ? ('Signed in' + (sdu.isAdmin ? ' • Admin' : '')) : 'Sign In / Sync';
-    }
     var acctSub = $('#drawer-acct-sub');
     if (acctSub) {
       var du = App.store.get('user');
