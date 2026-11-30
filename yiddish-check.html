@@ -126,6 +126,7 @@
 
   <div class="filters" id="filters" style="margin-top:10px">
     <button class="pill on" data-filter="yid-chas">Yiddish + Chasidish</button>
+    <button class="pill" data-filter="women">Women</button>
     <button class="pill" data-filter="all">All singers</button>
     <button class="pill" data-filter="yiddish">Yiddish (auto)</button>
     <button class="pill" data-filter="chasidish">Chasidish (auto)</button>
@@ -233,6 +234,9 @@
   }
 
   // --- auth ---
+  // The sign-in token only lasts 1 hour. When it runs out the save
+  // fails with HTTP 401, so the refresh token is stored too and the
+  // page refreshes the token by itself before saving.
   function restoreAuth() {
     try {
       var raw = localStorage.getItem(LS_KEY);
@@ -242,6 +246,9 @@
       }
     } catch (e) { auth = null; }
     renderAuth();
+    // If the saved token already ran out, refresh it quietly so the
+    // first save works; if the refresh fails, show the sign-in form.
+    if (auth) ensureToken();
   }
   function renderAuth() {
     var st = $('auth-status'), form = $('auth-form'), out = $('auth-out');
@@ -272,7 +279,8 @@
         if (!r.ok) throw new Error(j.msg || j.error_description || j.message || 'Wrong username or password');
         var token = j.access_token || (j.session && j.session.access_token);
         if (!token) throw new Error('Sign-in failed (no session)');
-        auth = { username: u, token: token };
+        var refresh = j.refresh_token || (j.session && j.session.refresh_token) || '';
+        auth = { username: u, token: token, refresh_token: refresh };
         try { localStorage.setItem(LS_KEY, JSON.stringify(auth)); } catch (e) {}
         $('in-pass').value = '';
         renderAuth();
@@ -288,6 +296,55 @@
     try { localStorage.removeItem(LS_KEY); } catch (e) {}
     renderAuth();
     toast('Signed out');
+  }
+  // Read the expiry time out of the sign-in token (a JWT: the middle
+  // part is base64 JSON with an "exp" in seconds). Returns 0 when it
+  // cannot be read, so the token is treated as expired and refreshed.
+  function tokenExp(tok) {
+    try {
+      var parts = (tok || '').split('.');
+      if (parts.length < 2) return 0;
+      var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var payload = JSON.parse(atob(b64));
+      return payload.exp || 0;
+    } catch (e) { return 0; }
+  }
+  function refreshAccessToken() {
+    if (!auth || !auth.refresh_token) return Promise.resolve(false);
+    return fetch(BACKEND_URL + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { 'apikey': ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: auth.refresh_token })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error('refresh failed');
+        var token = j.access_token || (j.session && j.session.access_token);
+        if (!token) throw new Error('refresh failed');
+        auth.token = token;
+        var refresh = j.refresh_token || (j.session && j.session.refresh_token);
+        if (refresh) auth.refresh_token = refresh;
+        try { localStorage.setItem(LS_KEY, JSON.stringify(auth)); } catch (e) {}
+        return true;
+      });
+    }).catch(function () { return false; });
+  }
+  // Makes sure the sign-in token is good before a save. Returns a
+  // promise of true when it is (refreshing it first when it ran out),
+  // false when the user has to sign in again.
+  function ensureToken() {
+    if (!auth) return Promise.resolve(false);
+    var exp = tokenExp(auth.token);
+    // Good for more than a minute: use it as-is.
+    if (exp && exp * 1000 > Date.now() + 60000) return Promise.resolve(true);
+    return refreshAccessToken().then(function (ok) {
+      if (!ok) {
+        auth = null;
+        try { localStorage.removeItem(LS_KEY); } catch (e) {}
+        renderAuth();
+      }
+      return ok;
+    });
   }
 
   // --- genre overrides (Supabase genre_overrides table) ---
@@ -310,24 +367,27 @@
   }
   function saveOverride(artist, genre) {
     if (!auth) { toast('Sign in first', true); return Promise.resolve(false); }
-    return fetch(BACKEND_URL + '/rest/v1/genre_overrides', {
-      method: 'POST',
-      headers: {
-        'apikey': ANON_KEY,
-        'Authorization': 'Bearer ' + auth.token,
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates'
-      },
-      body: JSON.stringify({ artist_id: artist.id, genre: genre, updated_by: auth.username })
-    }).then(function (r) {
-      if (!r.ok) return r.json().then(function (j) {
-        throw new Error(j.message || j.msg || ('Save failed (HTTP ' + r.status + ')'));
-      }).catch(function (e) {
-        if (e && e.message && e.message.indexOf('Save failed') === 0) throw e;
-        throw new Error('Save failed (HTTP ' + r.status + ')');
+    return ensureToken().then(function (ok) {
+      if (!ok) { toast('Sign in again', true); return false; }
+      return fetch(BACKEND_URL + '/rest/v1/genre_overrides', {
+        method: 'POST',
+        headers: {
+          'apikey': ANON_KEY,
+          'Authorization': 'Bearer ' + auth.token,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates'
+        },
+        body: JSON.stringify({ artist_id: artist.id, genre: genre, updated_by: auth.username })
+      }).then(function (r) {
+        if (!r.ok) return r.json().then(function (j) {
+          throw new Error(j.message || j.msg || ('Save failed (HTTP ' + r.status + ')'));
+        }).catch(function (e) {
+          if (e && e.message && e.message.indexOf('Save failed') === 0) throw e;
+          throw new Error('Save failed (HTTP ' + r.status + ')');
+        });
+        genreOverrides[artist.id] = genre;
+        return true;
       });
-      genreOverrides[artist.id] = genre;
-      return true;
     }).catch(function (e) {
       toast(String((e && e.message) || e), true);
       return false;
@@ -335,13 +395,16 @@
   }
   function clearOverride(artist) {
     if (!auth) { toast('Sign in first', true); return Promise.resolve(false); }
-    return fetch(BACKEND_URL + '/rest/v1/genre_overrides?artist_id=eq.' + encodeURIComponent(artist.id), {
-      method: 'DELETE',
-      headers: { 'apikey': ANON_KEY, 'Authorization': 'Bearer ' + auth.token }
-    }).then(function (r) {
-      if (!r.ok) throw new Error('Could not clear (HTTP ' + r.status + ')');
-      delete genreOverrides[artist.id];
-      return true;
+    return ensureToken().then(function (ok) {
+      if (!ok) { toast('Sign in again', true); return false; }
+      return fetch(BACKEND_URL + '/rest/v1/genre_overrides?artist_id=eq.' + encodeURIComponent(artist.id), {
+        method: 'DELETE',
+        headers: { 'apikey': ANON_KEY, 'Authorization': 'Bearer ' + auth.token }
+      }).then(function (r) {
+        if (!r.ok) throw new Error('Could not clear (HTTP ' + r.status + ')');
+        delete genreOverrides[artist.id];
+        return true;
+      });
     }).catch(function (e) {
       toast(String((e && e.message) || e), true);
       return false;
@@ -353,6 +416,8 @@
     var q = query.trim().toLowerCase();
     return artists.filter(function (a) {
       if (filter === 'yid-chas' && a.autoGenre !== 'Yiddish' && a.autoGenre !== 'Chasidish') return false;
+      // Women: the women.json singers (sex 'f', plus the 'mixed' duets).
+      if (filter === 'women' && a.sex !== 'f' && a.sex !== 'mixed') return false;
       if (filter === 'yiddish' && a.autoGenre !== 'Yiddish') return false;
       if (filter === 'chasidish' && a.autoGenre !== 'Chasidish') return false;
       if (filter === 'marked' && !(a.id in genreOverrides)) return false;
