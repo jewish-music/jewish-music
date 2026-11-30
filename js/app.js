@@ -1007,6 +1007,8 @@
       h += '<div class="sec">' + secHead('Recently Played', 'library') +
         rowX(hist.map(function (s) { return vCard(s); }).join('')) + '</div>';
     }
+    // Singers sits between Recently Played and Quick Picks (his call).
+    h += '<div class="sec">' + secHead('Singers', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
     // v1.24: Quick Picks scrolls SIDEWAYS in 4-row columns (Tab's web app:
     // "4-row sideways horizontal grid"), with the → arrow in the header.
     h += '<div class="sec">' + secHead('Quick Picks', 'list/quickpicks') +
@@ -1018,7 +1020,6 @@
           '<span class="t" style="display:block">' + esc(s.title) + '</span>' +
           '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + (s.year || '') + '</span></button></div>';
       }).join('')) + '</div>';
-    h += '<div class="sec">' + secHead('Singers', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
     h += '<div class="sec">' + secHead('Albums', 'list/albums') +
       rowX(c.visibleAlbums().slice(0, 12).map(function (al) {
         return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
