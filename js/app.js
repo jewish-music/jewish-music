@@ -2731,10 +2731,10 @@
         : '<img class="art" src="' + esc(thumb(song)) + '" alt="">') +
       // v1.24: tap zone over the art/video (the YouTube iframe swallows
       // taps, so this layer catches them): tap toggles the controls,
-      // double-tap left/right skips ∓10s. The buttons sit above it.
+      // double-tap left/right skips ∓10s. Nothing sits on the artwork —
+      // the skip only flashes briefly on a double-tap, like YouTube Music.
       '<div class="np-tapzone" id="np-tapzone"></div>' +
-      '<button class="np-skip left" data-action="seek-back-10" aria-label="Back 10 seconds">⟲ 10</button>' +
-      '<button class="np-skip right" data-action="seek-fwd-10" aria-label="Forward 10 seconds">10 ⟳</button>' +
+      '<div class="np-dtap" id="np-dtap"></div>' +
       // Block Videos means audio only: no Audio/Video switch while
       // listening, so the Video button can't be reached at all.
       (st.get('blockVideos') ? '' :
@@ -2746,12 +2746,6 @@
       '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : 'var(--accent-text)') + '">' + heartSvg(fav, 22) + '</button></div>' +
       '<div class="prog"><input type="range" id="np-seek" min="0" max="' + Math.max(1, Math.round(p.duration || song.duration || 0)) + '" value="' + Math.round(p.position || 0) + '" step="1">' +
       '<div class="times"><span id="np-pos">' + fmtDur(p.position) + '</span><span id="np-dur">' + fmtDur(p.duration || song.duration) + '</span></div></div>' +
-      // Stream H: explicit -10s / +10s buttons under the progress bar, in
-      // addition to the double-tap on the artwork and the ⟲10 / 10⟳
-      // buttons over it. Same actions as the artwork buttons, so the
-      // existing seek-back-10 / seek-fwd-10 handler does the seeking.
-      '<div class="np-skiprow"><button data-action="seek-back-10" aria-label="Back 10 seconds">⟲ -10s</button>' +
-      '<button data-action="seek-fwd-10" aria-label="Forward 10 seconds">+10s ⟳</button></div>' +
       '<div class="controls"><button class="prevnext" data-action="prev">⏮</button>' +
       '<button class="playbig" data-action="toggle-play">' + (p.playing ? '❚❚ Pause' : '▶ Play') + '</button>' +
       '<button class="prevnext" data-action="next">⏭</button></div>' +
@@ -2830,10 +2824,16 @@
       var pos = App.player.position || 0;
       var dur = App.player.duration || 0;
       App.player.seekTo(Math.max(0, Math.min(dur || Infinity, pos + (back ? -10 : 10))));
+      // YouTube Music style: flash a "10 seconds" indicator on the side
+      // tapped, then fade it away — nothing stays on the artwork.
+      var dt = document.getElementById('np-dtap');
+      if (dt) {
+        dt.className = 'np-dtap show ' + (back ? 'left' : 'right');
+        dt.innerHTML = '<span class="arrows">' + (back ? '◀◀' : '▶▶') + '</span><span class="lbl">10 seconds</span>';
+        clearTimeout(App._npDtapTimer);
+        App._npDtapTimer = setTimeout(function () { dt.classList.remove('show'); }, 1000);
+      }
       pokeControls();
-    });
-    box.querySelectorAll('.np-skip').forEach(function (b) {
-      b.addEventListener('click', function () { pokeControls(); });
     });
   };
 
