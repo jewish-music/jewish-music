@@ -79,7 +79,7 @@
   // load time (the data files are NOT edited): the chip itself when `g`
   // already is one, else name/album/song keywords, else the `g` style,
   // else Chasidish (the most common genre) so NO genre is ever empty.
-  var GENRE_CHIPS = ['Chasunah', 'Chasidish', 'Chill', 'Israeli', 'Acapella', 'Chazzanut', 'Kids', 'English', 'Women'];
+  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
