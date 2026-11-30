@@ -1641,7 +1641,6 @@
       '<button class="prevnext" data-action="next">⏭</button></div>' +
       '<div class="np-tools">' +
       '<button data-action="open-queue" title="Up next">☰</button>' +
-      '<button data-action="sleep-menu" title="Sleep timer" class="sleepbtn' + (st.get('sleepTimer') ? ' on' : '') + '">☾<span class="sleep-cd" id="sleep-cd"></span></button>' +
       '<button data-action="open-lyrics" title="Lyrics">🎤</button>' +
       '<button data-action="toggle-shuffle" title="Shuffle" class="' + (p.shuffle ? 'on' : '') + '">🔀</button>' +
       '<button data-action="toggle-repeat" title="Repeat" class="' + (p.repeat !== 'off' ? 'on' : '') + '">↻' + (p.repeat === 'one' ? '¹' : '') + '</button>' +
@@ -2351,11 +2350,15 @@
     }
     if (a === 'np-more') {
       // v1.24: Share + Save file live here now (moved off the title row).
+      // Sleep timer also lives here now (moved off the Now Playing tool row).
       var curId = (App.player.current && App.player.current.videoId) || '';
+      var sl = App.store.get('sleepTimer');
+      var sleepSub = !sl ? 'Off' : (sl === -1 ? 'End of current song' : sl + ' min');
       showSheet('<h3 style="margin-bottom:10px">More</h3><div class="sleepopts">' +
         [0.75, 1, 1.25, 1.5].map(function (v) {
           return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
         }).join('') + '</div>' +
+        '<button class="setrow" data-action="sleep-menu"><span class="mid"><span class="t">☾ Sleep timer</span><span class="s">' + sleepSub + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         '<button class="setrow" data-action="share" data-song="' + esc(curId) + '"><span class="mid"><span class="t">↗ Share</span></span></button>' +
         '<button class="setrow" data-action="save-file" data-song="' + esc(curId) + '"><span class="mid"><span class="t">⬇ Save file</span></span></button>' +
         '<button class="setrow" data-action="download"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
