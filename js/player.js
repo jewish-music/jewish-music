@@ -102,6 +102,15 @@
           this.store.set('sleepTimer', 0);
           if (this.native) this._notify({ type: 'sleep', done: true });
         }
+        // Stream C: autoplay — the queue ended. Only the web/PC shim
+        // ever sends ev.ended (the native sendState has no such field;
+        // the native player auto-queues itself in
+        // PlayerManager.autoQueueMore), so this branch is shim-only:
+        // append similar songs and the shim's own next() — which runs
+        // right after this event — advances onto the first of them.
+        else if (this._autoplayShouldContinue()) {
+          this._autoplayContinue();
+        }
       }
     } else if (ev.type === 'progress') {
       this.position = ev.position || 0; this.duration = ev.duration || this.duration;
@@ -122,9 +131,20 @@
         this.pause();
         return;
       }
+      // Stream F (21): a new track started — start resolving the next one.
+      this.precacheNext();
     } else if (ev.type === 'queue') {
-      if (ev.queue) this.queue = ev.queue;
+      // Stream C: COPY the backend queue — the web shim emits its own
+      // live array, and assigning it directly ALIASES the two queues, so
+      // every add/move ran twice (once on each side): Play next inserted
+      // the song twice, a ▼ move moved it down and straight back, and
+      // Add to queue grew the stored queue by 2. (Native sends a fresh
+      // array each time, so Android never aliased.)
+      if (ev.queue) this.queue = ev.queue.slice();
       if (typeof ev.index === 'number') this.index = ev.index;
+      // Stream C: the backend queue changed (next/prev, native
+      // auto-queue) — keep the persisted Up Next in sync.
+      this._persistQueue();
     } else if (ev.type === 'mode') {
       this.mode = ev.mode || this.mode;
     } else if (ev.type === 'error') {
@@ -146,7 +166,11 @@
     if (!song) return;
     if (queueList && queueList.length) {
       this.queue = queueList.slice();
-      this.index = Math.max(0, queueList.indexOf(song));
+      this.index = queueList.indexOf(song);
+      // Stream C: Math.max(0, ...) used to defeat this branch — a song
+      // tapped from a list that does not contain it (e.g. a Home card)
+      // never joined the queue, so the player played one song while Up
+      // Next highlighted another. Unshift it so current and index agree.
       if (this.index < 0) { this.queue.unshift(song); this.index = 0; }
       // v1.11: the queue MUST be a JSON string before it crosses the bridge.
       // A raw JS array passed to a Java String parameter arrives as the
@@ -162,8 +186,11 @@
     }
     this.current = song; this.playing = true; this.position = 0; this.duration = song.duration || 0;
     this.store.recordPlay(song.videoId, false);
+    this._persistQueue();
     this._notify({ type: 'track', videoId: song.videoId });
     this._notify({ type: 'state', playing: true });
+    // Stream F (21): start resolving the next song in the queue now.
+    this.precacheNext();
   };
   Player.prototype.playMix = function (songs) {
     if (!songs || !songs.length) return;
@@ -172,6 +199,54 @@
   // v1.11: save the ACTUAL audio/video file to the phone's Downloads folder
   // (real file, can be moved to an SD card). Native only — the web player
   // has no direct stream URL (YouTube IFrame API), so there it just says so.
+  // Stream F (20): storage guardrail — never use the last 500 MB of
+  // device storage for downloads. checkStorageForDownload resolves true
+  // when a download of estBytes can go ahead and still leave 500 MB
+  // free. Native: the bridge reports free bytes if it has
+  // getFreeSpaceBytes; otherwise (and on web)
+  // navigator.storage.estimate() is used. When nothing can report free
+  // space the download is allowed (fail-open) rather than blocking
+  // everything on an unknown.
+  Player.prototype.checkStorageForDownload = function (estBytes) {
+    var RESERVE = 500 * 1024 * 1024;
+    var need = RESERVE + (estBytes || 0);
+    var free = null;
+    try {
+      if (this.native && this.backend && typeof this.backend.getFreeSpaceBytes === 'function') {
+        var fb = this.backend.getFreeSpaceBytes();
+        if (typeof fb === 'number' && fb >= 0) free = fb;
+      }
+    } catch (e) {}
+    if (free !== null) return Promise.resolve(free >= need);
+    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.estimate === 'function') {
+      return navigator.storage.estimate().then(function (est) {
+        if (!est || typeof est.quota !== 'number') return true;
+        return (est.quota - (est.usage || 0)) >= need;
+      }).catch(function () { return true; });
+    }
+    return Promise.resolve(true);
+  };
+  // Rough size of one download, for the guardrail only: audio ~8 MB,
+  // video ~40 MB. The Downloads screen reports the real total from the
+  // native bridge; this is only the pre-download estimate.
+  Player.prototype.estimateDownloadBytes = function (song, isVideo) {
+    return isVideo ? 40 * 1024 * 1024 : 8 * 1024 * 1024;
+  };
+  // Stream F (21): pre-cache the next song in the queue while the
+  // current one plays, so playback survives dead zones. Web: the shim
+  // pre-resolves the next song (cover + oEmbed warm-up). Native: the
+  // bridge precaches if it has a precache call. Never throws and never
+  // touches playback state.
+  Player.prototype.precacheNext = function () {
+    try {
+      if (!this.queue || !this.queue.length) return;
+      var nxt = this.queue[(this.index + 1) % this.queue.length];
+      if (!nxt || !nxt.videoId) return;
+      if (this.current && nxt.videoId === this.current.videoId) return;
+      if (this._web && typeof this._web.precache === 'function') this._web.precache(nxt.videoId);
+      else if (this.native) this._call('precache', [nxt.videoId]);
+    } catch (e) {}
+  };
   Player.prototype.saveFile = function (song, isVideo) {
     if (!song) return;
     if (this.native) {
@@ -195,6 +270,123 @@
     if (at > this.queue.length) at = this.queue.length;
     this.queue.splice(at, 0, song);
     this._call('playNext', [song.videoId, song.title || '', song.artist || '', song.album || '']);
+    this._persistQueue();
+    this._notify({ type: 'queue', queue: this.queue, index: this.index });
+  };
+  // Stream C: persist the Up Next queue (store key `queue`, an array of
+  // videoIds) so another stream can sync it across devices later.
+  Player.prototype._persistQueue = function () {
+    if (!this.store) return;
+    try {
+      this.store.set('queue', this.queue.map(function (s) { return (s && s.videoId) || s; }).filter(Boolean).slice(0, 200));
+    } catch (e) {}
+  };
+  // Stream C: is playback driven by the web YouTube shim? True on the
+  // web app (this._web) and on the PC app (window.JM exists but playback
+  // is delegated to the shim by preload.js — the PC bridge has no
+  // getAssetText, which the Android bridge has). False on Android, where
+  // the native ExoPlayer owns the queue.
+  Player.prototype._isShimBacked = function () {
+    if (this._web) return true;
+    if (this.native && typeof window !== 'undefined' && window.JM && typeof window.JM.getAssetText !== 'function') return true;
+    return false;
+  };
+  // Stream C: push the JS queue back into the native player after an
+  // add/move (the bridge has no add-one / move-one call). Same pattern
+  // as removeFromQueue: the rebuild restarts the current track from 0,
+  // so a delayed seek puts it back.
+  Player.prototype._rebuildNativeQueue = function () {
+    var self = this, oldPos = this.position;
+    this._call('playQueue', [JSON.stringify(this.queue.map(function (s) { return { videoId: s.videoId, title: s.title, artist: s.artist, album: s.album }; })), this.index]);
+    if (this.current) {
+      setTimeout(function () { try { self.seekTo(oldPos); } catch (e) {} }, 600);
+    }
+  };
+  // Stream C: "Add to queue" — append the song to the end of Up Next.
+  // If nothing is playing yet, just play it.
+  Player.prototype.addToQueue = function (song) {
+    if (!song) return;
+    if (!this.current && !this.queue.length) { this.playSong(song, [song]); return; }
+    this.queue.push(song);
+    if (this._isShimBacked()) this._call('addToQueue', [song.videoId, song.title || '', song.artist || '', song.album || '']);
+    else if (this.native) this._rebuildNativeQueue();
+    this._persistQueue();
+    this._notify({ type: 'queue', queue: this.queue, index: this.index });
+  };
+  // Stream C: move one queue item from index `from` to index `to`
+  // (the final position). The current-song pointer stays on the same
+  // song. Returns false when nothing moved.
+  Player.prototype.moveInQueue = function (from, to) {
+    if (from == null || to == null || from < 0 || to < 0 || from >= this.queue.length || to >= this.queue.length || from === to) return false;
+    var item = this.queue.splice(from, 1)[0];
+    this.queue.splice(to, 0, item);
+    if (this.index === from) this.index = to;
+    else if (from < this.index && to >= this.index) this.index--;
+    else if (from > this.index && to <= this.index) this.index++;
+    if (this._isShimBacked()) this._call('moveInQueue', [from, to]);
+    else if (this.native) this._rebuildNativeQueue();
+    this._persistQueue();
+    this._notify({ type: 'queue', queue: this.queue, index: this.index });
+    return true;
+  };
+  // Stream C: songs similar to `seed`, for queue recommendations and
+  // autoplay. Same artist first, then the same genre, then artists from
+  // the listening history, then anything else — shuffled inside each
+  // band so the order is not the same every time. The pool is
+  // catalog.visibleSongs, so the women's-voices filter, hidden
+  // songs/artists and Acapella Only (STRICT per-song title match) all
+  // apply; songs already in the queue never come back.
+  Player.prototype.similarSongs = function (seed, n) {
+    n = n || 8;
+    var app = (typeof window !== 'undefined') ? window.JMApp : null;
+    var cat = app && app.catalog;
+    if (!cat || !cat.loaded || !seed) return [];
+    var store = this.store;
+    var vf = store.get('voiceFilter'), hidden = store.get('hiddenSongs') || {}, hiddenArtists = store.get('hiddenArtists') || {};
+    var pool = cat.visibleSongs(vf, hidden, hiddenArtists);
+    var inQ = {};
+    this.queue.forEach(function (s) { if (s) inQ[s.videoId] = true; });
+    inQ[seed.videoId] = true;
+    var seedGenre = (cat.byId[seed.artistId] || {}).g || '';
+    var counts = {};
+    (store.get('history') || []).forEach(function (h) {
+      var s = cat.songById(h.videoId);
+      if (s) counts[s.artistId] = (counts[s.artistId] || 0) + 1;
+    });
+    var bands = [[], [], [], []];
+    pool.forEach(function (s) {
+      if (inQ[s.videoId]) return;
+      var b = 0;
+      if (s.artistId === seed.artistId) b = 3;
+      else if (seedGenre && ((cat.byId[s.artistId] || {}).g || '') === seedGenre) b = 2;
+      else if (counts[s.artistId]) b = 1;
+      bands[b].push(s);
+    });
+    var out = [];
+    for (var i = 3; i >= 0; i--) {
+      var band = bands[i];
+      for (var j = band.length - 1; j > 0; j--) { var k = Math.floor(Math.random() * (j + 1)); var t = band[j]; band[j] = band[k]; band[k] = t; }
+      out = out.concat(band);
+      if (out.length >= n) break;
+    }
+    return out.slice(0, n);
+  };
+  // Stream C: autoplay — keep playing after the list ends?
+  Player.prototype._autoplayShouldContinue = function () {
+    if (this.store.get('autoplay') === false) return false;
+    if (this.repeat !== 'off') return false;
+    if (!this.current || !this.queue.length) return false;
+    return this.index >= this.queue.length - 1;
+  };
+  // Stream C: the queue ended — append similar songs to the JS queue
+  // and to the backend queue, so playback continues endlessly.
+  Player.prototype._autoplayContinue = function () {
+    var more = this.similarSongs(this.current, 8);
+    if (!more.length) return;
+    var self = this;
+    more.forEach(function (s) { self.queue.push(s); });
+    this._persistQueue();
+    this._call('appendToQueue', [JSON.stringify(more.map(function (s) { return { videoId: s.videoId, title: s.title, artist: s.artist, album: s.album }; }))]);
     this._notify({ type: 'queue', queue: this.queue, index: this.index });
   };
   // v1.16: offline download. Native only — the web player has no direct
@@ -264,6 +456,7 @@
     if (!this.queue.length) {
       this.index = 0;
       this.stop();
+      this._persistQueue();
       this._notify({ type: 'queue', queue: [], index: 0 });
       return true;
     }
@@ -279,6 +472,7 @@
       var self = this;
       setTimeout(function () { try { self.seekTo(oldPos); } catch (e) {} }, 600);
     }
+    this._persistQueue();
     this._notify({ type: 'queue', queue: this.queue, index: this.index });
     if (wasCurrent) {
       this._notify({ type: 'track', videoId: this.current.videoId });
