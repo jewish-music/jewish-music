@@ -16,6 +16,11 @@
     this.store = store;
     this.catalog = catalog;
     this._token = null; // session token captured at signin/signup (before store is set)
+    this._refreshToken = null; // refresh_token — the access token lasts
+    // 1 hour; without this the app silently loses the backend (the
+    // Admin accounts list showed "No accounts loaded" because the
+    // profiles fetch kept failing with an expired JWT).
+    this._refreshing = null; // in-flight refresh promise (dedupe)
     this._uid = null;   // auth user uuid, from the profiles row
   }
   Api.prototype.base = function () { return (window.JM_CONFIG || {}).BACKEND_URL || ''; };
@@ -38,6 +43,7 @@
     };
   };
   Api.prototype._req = function (method, path, body, extraPrefer) {
+    var self = this;
     var headers = this._headers();
     if (extraPrefer) headers.Prefer = 'return=representation,' + extraPrefer;
     return fetch(this.base() + path, {
@@ -48,12 +54,66 @@
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
         if (!r.ok) {
+          // JWT expired (the access token lasts 1 hour): refresh once
+          // and retry, so a stale sign-in does not silently break the
+          // backend — this is what left the Admin accounts list empty.
+          if (r.status === 401 && self._refreshToken) {
+            return self._refreshAccess().then(function (ok) {
+              if (!ok) return { error: (data && (data.message || data.error_description)) || ('HTTP ' + r.status) };
+              var h2 = self._headers();
+              if (extraPrefer) h2.Prefer = 'return=representation,' + extraPrefer;
+              return fetch(self.base() + path, {
+                method: method, headers: h2,
+                body: body === undefined ? undefined : JSON.stringify(body)
+              }).then(function (r2) {
+                return r2.text().then(function (txt2) {
+                  var data2 = null;
+                  try { data2 = txt2 ? JSON.parse(txt2) : null; } catch (e) { data2 = txt2; }
+                  if (!r2.ok) {
+                    var msg2 = (data2 && (data2.message || data2.error_description)) || ('HTTP ' + r2.status);
+                    return { error: msg2 };
+                  }
+                  return data2;
+                });
+              });
+            });
+          }
           var msg = (data && (data.message || data.error_description)) || ('HTTP ' + r.status);
           return { error: msg };
         }
         return data;
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+  // Exchange the stored refresh_token for a fresh access_token and
+  // persist both. Returns a promise of true/false. Deduplicated: if a
+  // refresh is already in flight, concurrent callers share it.
+  Api.prototype._refreshAccess = function () {
+    var self = this;
+    if (self._refreshing) return self._refreshing;
+    var rt = self._refreshToken || ((self.store && self.store.get('user')) || {}).refreshToken;
+    if (!rt) return Promise.resolve(false);
+    self._refreshing = fetch(self.base() + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: rt })
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        self._refreshing = null;
+        if (!r.ok || !j.access_token) return false;
+        self._token = j.access_token;
+        if (j.refresh_token) self._refreshToken = j.refresh_token;
+        // Persist the fresh tokens so the next app open uses them.
+        var u = (self.store && self.store.get('user')) || null;
+        if (u) {
+          u.token = self._token;
+          if (self._refreshToken) u.refreshToken = self._refreshToken;
+          self.store.set('user', u);
+        }
+        return true;
+      });
+    }).catch(function () { self._refreshing = null; return false; });
+    return self._refreshing;
   };
   // POST to the admin Edge Function (privileged actions, service-role key inside).
   Api.prototype._fn = function (action, body) {
@@ -112,8 +172,9 @@
         if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Sign-up failed' };
         var token = j.access_token || (j.session && j.session.access_token);
         if (token) self._token = token;
+        if (j.refresh_token || (j.session && j.session.refresh_token)) self._refreshToken = j.refresh_token || (j.session && j.session.refresh_token);
         // The profile row is created by a DB trigger — never insert one here.
-        return { token: token, user: { username: u, isAdmin: false } };
+        return { token: token, refreshToken: self._refreshToken, user: { username: u, isAdmin: false } };
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   };
@@ -154,6 +215,11 @@
         var token = j.access_token || (j.session && j.session.access_token);
         if (!token) return { error: 'Sign-in failed (no session)' };
         self._token = token;
+        // Keep the refresh token: the access token lasts 1 hour, and
+        // without the refresh token the app cannot renew it — every
+        // backend call then fails with an expired JWT (this is what
+        // left the Admin accounts list empty hours after sign-in).
+        self._refreshToken = j.refresh_token || (j.session && j.session.refresh_token) || null;
         // Load the profile row (role / disabled / locks / max_devices).
         return self._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u) +
           '&select=id,username,role,disabled,max_devices,locks').then(function (rows) {
@@ -178,7 +244,7 @@
               return { error: 'Too many devices signed in for this account (max ' + (reg.max_devices || prof.max_devices || '?') + '). Ask the admin.' };
             }
             self._log('signin', u, 'Signed in.');
-            return { token: token, user: user };
+            return { token: token, refreshToken: self._refreshToken, user: user };
           });
         });
       });
