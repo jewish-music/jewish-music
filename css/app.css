@@ -105,6 +105,12 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .sec-head h2{font-size:21px;font-weight:700}
 .sec-head .arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;line-height:1}
 .sec-head .arrow svg{width:16px;height:16px;display:block}
+/* Tab's list-page header (detail-hero): square thumb + title + Play/Shuffle. */
+.detail-hero{display:flex;align-items:center;gap:16px;padding:16px;border-radius:var(--radius);background:linear-gradient(135deg,rgba(242,181,68,.16),var(--card));border:1px solid var(--line);margin-bottom:18px}
+.detail-hero img{width:84px;height:84px;border-radius:14px;object-fit:cover;flex-shrink:0;border:2px solid var(--line)}
+.detail-hero h2{margin:0 0 4px;font-size:20px;font-weight:800;line-height:1.2}
+.detail-hero p{margin:0 0 10px;font-size:13px;color:var(--muted)}
+.hero-btns{display:flex;flex-wrap:wrap;gap:8px}
 /* Tab's video card (media-card wide): 16:9 picture on top, dark text area below. */
 .mediacard{width:224px;flex-shrink:0;scroll-snap-align:start;cursor:pointer;background:var(--card);border-radius:13px;overflow:hidden;border:1px solid rgba(255,255,255,.05);text-align:left}
 .grid2 .mediacard{width:100%}
@@ -159,7 +165,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .mixcard .s{color:var(--muted);font-size:12.5px;margin-top:2px}
 
 /* song rows (Quick Picks style) */
-.songrow{display:flex;align-items:center;gap:12px;padding:9px 2px;width:100%;min-width:0;text-align:left;border-bottom:1px solid rgba(255,255,255,.03)}
+.songrow{display:flex;align-items:center;gap:12px;padding:8px 10px;width:100%;min-width:0;text-align:left;background:var(--card);border:1px solid transparent;border-radius:12px;margin-bottom:8px}
 .songrow img{width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--card2);flex:0 0 auto}
 .songrow .mid{flex:1;min-width:0}
 .songrow .t{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
