@@ -169,19 +169,25 @@
 
   // --- auto genre: EXACTLY the catalog.js rule, minus the overrides ---
   // Genre order (his call, from the numbered Genres screenshot):
-  // 1 Chasidish, 2 English, 3 Israeli, 4 Chasunah, 5 Chill, 6 Women,
-  // 7 Kids, 8 Chazzanut, 9 Acapella, 10 Choirs.
-  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Chasunah', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
+  // 1 Chasidish, 2 English, 3 Israeli, 4 Bands (was Chasunah —
+  // renamed, all bands live here), 5 Chill, 6 Women, 7 Kids,
+  // 8 Chazzanut, 9 Acapella, 10 Choirs.
+  var GENRE_CHIPS = ['Chasidish', 'English', 'Israeli', 'Bands', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
   function genreFromText(t) {
     t = (t || '').toLowerCase();
     if (/\b(kids|children)\b/.test(t)) return 'Kids';
     if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(t)) return 'Chazzanut';
-    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Chasunah';
+    if (/\b(chasunah|chasuna|chassunah|wedding|chuppah|freilach)\b/.test(t)) return 'Bands';
     if (/\b(israeli|israel|hebrew)\b/.test(t)) return 'Israeli';
     if (/\b(chill|relax|acoustic|calm|soothing)\b/.test(t)) return 'Chill';
     return null;
   }
   function autoGenre(a) {
+    // RULE (his call): Women always stay in Women, and MIXED (men's +
+    // women's voices together) always belongs in Women too. This check
+    // is first (after an explicit override) and no later rule overrides
+    // it — a woman or mixed singer never moves into Bands, Choirs,
+    // Acapella or any other genre.
     // Women get their own genre (same as catalog.js): the women.json
     // singers are all in one place, not scattered across the rest.
     if (a.sex === 'f' || a.sex === 'mixed') return 'Women';
@@ -189,6 +195,11 @@
     if (/\b(acapella|acappella|a cappella|vocal)\b/.test(nameHay)) return 'Acapella';
     if (/\bchoir\b/.test(nameHay)) return 'Choirs';
     if (a.g === 'Choirs') return 'Choirs';
+    // Bands (his call): every band goes to the Bands genre — the old
+    // Chasunah genre was renamed to Bands. Women bands never reach
+    // here: the Women check above returns first.
+    if (a.g === 'Bands') return 'Bands';
+    if (/\b(band|orchestra)\b/.test(nameHay)) return 'Bands';
     var hay = (a.n || '') + ' ' + (a.h || '');
     (a.songs || []).forEach(function (s) { hay += ' ' + (s[5] || '') + ' ' + (s[1] || ''); });
     // The data labels the English-language singers 'American'; the
@@ -197,7 +208,6 @@
     if (a.g && GENRE_CHIPS.indexOf(a.g) !== -1) return a.g;
     var g = genreFromText(hay);
     if (g) return g;
-    if (a.g === 'Bands') return 'Chasunah';
     if (a.g === 'Sephardi') return 'Israeli';
     return 'Chasidish';
   }
