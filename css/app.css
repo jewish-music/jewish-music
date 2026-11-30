@@ -119,7 +119,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .card .ct .t{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .ct .s{color:var(--muted);font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vcard{width:168px}
-.vcard .thumb{display:block;position:relative;border-radius:var(--radius-sm);overflow:hidden;aspect-ratio:16/10;background:var(--card2)}
+.vcard .thumb{display:block;position:relative;border-radius:var(--radius-sm);overflow:hidden;aspect-ratio:1/1;background:var(--card2)}
 .vcard .thumb img{width:100%;height:100%;object-fit:cover}
 .vcard .thumb .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .vcard .thumb .play span{width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
