@@ -165,12 +165,19 @@
   // held the whole app behind it). The catalog loads with the default
   // genre rules; the overrides are applied a moment later by
   // ensureGenreOverrides, with a re-render.
+  // v1.31 (jm-v171): real-videos.json — the videoIds verified (2026-12-01)
+  // as real videos: the song's title is in the artist's YouTube Music
+  // Videos section AND its uploader is not a "- Topic" channel (Topic
+  // channels are auto-generated audio with a still picture). The Videos
+  // tab shows ONLY these. To add one: check the artist's Videos list on
+  // YouTube Music and the uploader via oEmbed, then append the videoId.
   Catalog.prototype.load = function () {
     var self = this;
     return Promise.all([
-      fetchJSON('music.json'), fetchJSON('women.json')
+      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('real-videos.json')
     ]).then(function (res) {
       var men = res[0], women = res[1];
+      self.realVideos = new Set(res[2] || []);
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
       // A channel that never set a photo gets YouTube's generic blue
