@@ -274,7 +274,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 #screen.np{padding-bottom:16px}
 #np-root{display:flex;flex-direction:column;min-height:100%}
 .np-box{position:relative;border-radius:20px;overflow:hidden;background:#000;width:100%;max-width:340px;aspect-ratio:1/1;margin:12px auto 0;flex:0 0 auto}
-.np-box.video-active{aspect-ratio:16/9;max-width:none}
+.np-box.video-active{aspect-ratio:4/3;max-width:none}
 /* jm-v167: in video mode the native video surface sits BEHIND the WebView,
    so the page background must be clear or the video is hidden behind it
    (the app's dark background was covering the picture). The surface only
