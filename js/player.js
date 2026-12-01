@@ -89,6 +89,13 @@
 
   Player.prototype._handleEvent = function (ev) {
     ev = ev || {};
+    // v1.30: the native side sends "mode" on track/state events too (not
+    // just type 'mode', which it never sends). JS defaults to 'audio'
+    // while native restores its mode from prefs, so sync from any event
+    // that carries one — otherwise JS can think it is in audio while
+    // native is in video (or the reverse) and the video poll hides the
+    // surface.
+    if (ev.mode === 'audio' || ev.mode === 'video') this.mode = ev.mode;
     if (ev.type === 'state') {
       if (typeof ev.playing === 'boolean') this.playing = ev.playing;
       if (ev.ended) {
@@ -392,10 +399,12 @@
   // v1.16: offline download. Native only — the web player has no direct
   // stream URL, so there it just says so. The native 'download' event
   // (done) is handled in app.js, which marks the song downloaded.
+  // v1.30: mode-aware offline download — video mode saves a .mp4, audio
+  // mode saves a .m4a. Mirrors Save file, which already did this.
   Player.prototype.download = function (song) {
     if (!song) return;
     if (this.native) {
-      this._call('download', [song.videoId]);
+      this._call('download', [song.videoId, this.mode === 'video']);
     } else {
       this._notify({ type: 'error', message: 'Downloading works in the Android app.' });
     }
