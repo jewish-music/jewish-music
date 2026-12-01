@@ -1774,7 +1774,7 @@
   function homeVideoHTML() {
     var c = App.catalog, vf = App.store.get('voiceFilter');
     var st = App.store;
-    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024; }).slice(0, 30);
+    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024 && App.catalog.realVideos.has(s.videoId); }).slice(0, 30);
     App._lastList = vids;
     // Top Video Artists: the artists with the most videos in the catalog.
     var byArtist = {};
@@ -1869,7 +1869,7 @@
       }).join('') + '</div>';
     } else if (kind === 'videos' || kind === 'featured') {
       title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
-      var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024; }).slice(0, 60); setList(vids);
+      var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024 && App.catalog.realVideos.has(s.videoId); }).slice(0, 60); setList(vids);
       // Tab's list page: detail-hero header (square thumb + title + Play /
       // Shuffle) + rows, with a layout switch to the card grid. The layout
       // choice is global (listLayout in the store) so it applies everywhere.
