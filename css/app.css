@@ -487,6 +487,12 @@ input[type="search"]::-ms-clear{display:none}
    update is known AND the updater bridge exists. */
 .update-banner{display:flex;align-items:center;gap:10px;background:linear-gradient(120deg,rgba(242,181,68,.22),rgba(242,181,68,.08));
   border:1px solid var(--accent);border-radius:var(--radius);padding:12px 14px;margin:4px 0 14px}
+/* jm-v168: the update notice is a centered pop-up, not a bar on top. */
+.update-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:24px}
+.update-modal .update-card{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;background:#211d1a;border:1px solid var(--accent);border-radius:var(--radius);padding:24px 20px;max-width:320px;width:100%;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+.update-modal .ub-ic{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-text);font-size:20px;font-weight:800}
+.update-modal .ub-t{font-weight:700;font-size:16px;line-height:1.35}
+.update-modal .ub-x{position:absolute;top:8px;right:10px;color:var(--muted);font-size:17px;padding:6px}
 .update-banner .ub-ic{width:34px;height:34px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
   background:var(--accent);color:var(--accent-text);font-size:17px;font-weight:800}
 .update-banner .ub-t{flex:1;min-width:0;font-weight:700;font-size:14.5px;line-height:1.35}
