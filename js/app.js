@@ -624,6 +624,7 @@
     updateToTop();
     afterRender(p.route, p.arg);
     App.updateMiniPlayer();
+    App._updateVideoBg();
   };
 
   function afterRender(route, arg) {
@@ -2767,6 +2768,17 @@
     return html;
   }
 
+  // jm-v167: the native video surface sits BEHIND the WebView, so when on
+  // Now Playing in video mode the page background must be clear or the
+  // video is hidden behind the app's dark background. Everywhere else the
+  // normal background stays.
+  App._updateVideoBg = function () {
+    try {
+      var on = App.route === 'nowplaying' && App.player && App.player.mode === 'video';
+      document.body.classList.toggle('jm-video', !!on);
+    } catch (e) {}
+  };
+
   App.renderNowPlaying = function (full) {
     if (App.route !== 'nowplaying') return;
     var root = $('#np-root');
@@ -2789,6 +2801,7 @@
     }
     updateProgressUI();
     App._bindNpBox();
+    App._updateVideoBg();
   };
 
   // v1.24 (Task N): double-tap the artwork/video to skip ±10s (left half
