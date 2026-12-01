@@ -448,6 +448,17 @@
     location.hash = hash; // hashchange -> render
   };
   App.back = function () {
+    // jm-v170: back closes an open overlay first — a sheet (More menu,
+    // Sleep timer, Sort, Add to playlist…), the drawer, or the exit
+    // dialog — and stays on the screen you were on. Only when nothing
+    // is open does it go back in history. Before this, a swipe back
+    // from the Sleep timer left the song and landed on Home, because
+    // the sheet is not a route and back went to the previous route.
+    if (document.getElementById('sheet')) { hideSheet(); return; }
+    var _dr = document.getElementById('drawer');
+    if (_dr && _dr.classList.contains('open')) { hideDrawer(); return; }
+    var _ex = document.getElementById('exitdlg');
+    if (_ex && _ex.classList.contains('show')) { App.hideExit(); return; }
     // v1.17: the exit prompt belongs to the HOMEPAGE, not to the bottom of
     // the history stack. After Home -> X -> Home (via the nav bar) the
     // stack was deep, so back on Home went back to X instead of asking
@@ -723,7 +734,12 @@
       if (song) {
         if (!requireLoginOk()) { App.go('signin'); return; }
         // v1.24: a VIDEO card plays in video mode (Videos tab, video lists).
-        if (t.dataset.video) App.player.setMode('video');
+        // jm-v169: a MUSIC card plays in audio mode. The mode used to be
+        // sticky — once you had watched a video, tapping a song in Music
+        // opened it in video mode too, because this line only ever set
+        // video and never reset to audio. The Up Next queue keeps the
+        // current mode (a video queue stays video).
+        App.player.setMode(t.dataset.video ? 'video' : (App.route === 'queue' ? App.player.mode : 'audio'));
         var q = currentQueue();
         App.player.playSong(song, q.length ? q : [song]);
         if (App.route !== 'nowplaying') App.go('nowplaying');
@@ -1287,10 +1303,18 @@
     }
     if (action === 'quality') { App.player.setVideoQuality(d.q); App.renderNowPlaying(); toast('Quality: ' + d.q); return; }
     if (action === 'speed') { App.player.setSpeed(parseFloat(d.v)); App.renderNowPlaying(); toast('Speed: ' + d.v + '×'); return; }
-    if (action === 'toggle-shuffle') { App.player.setShuffle(!App.player.shuffle); App.renderNowPlaying(); return; }
+    // jm-v169: Shuffle and Repeat are simple toggles — tap once to turn
+    // on, tap again to turn off. The old code called renderNowPlaying()
+    // (no full rebuild), so the button's gold "on" look never changed
+    // even though the state flipped; flip the class on the button
+    // itself, like the thumbs do. Repeat used to cycle off→all→one→off,
+    // so a second tap went to repeat-one instead of off; now it is
+    // off↔all only. (handleAction gets the dataset, not the element,
+    // so find the button by its data-action.)
+    if (action === 'toggle-shuffle') { App.player.setShuffle(!App.player.shuffle); var _sb = document.querySelector('[data-action="toggle-shuffle"]'); if (_sb) _sb.classList.toggle('on', App.player.shuffle); return; }
     if (action === 'toggle-repeat') {
-      var next = App.player.repeat === 'off' ? 'all' : (App.player.repeat === 'all' ? 'one' : 'off');
-      App.player.setRepeat(next); App.renderNowPlaying(); return;
+      var next = App.player.repeat === 'off' ? 'all' : 'off';
+      App.player.setRepeat(next); var _rb = document.querySelector('[data-action="toggle-repeat"]'); if (_rb) { _rb.classList.toggle('on', next !== 'off'); _rb.innerHTML = '↻'; } return;
     }
     if (action === 'toggle-mode') { if (App.store.get('blockVideos')) { toast('Videos are blocked'); return; } App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return; }
     if (action === 'toggle-play') { App.player.toggle(); App.renderNowPlaying(); return; }
@@ -3600,10 +3624,15 @@
       var curId = (App.player.current && App.player.current.videoId) || '';
       var sl = App.store.get('sleepTimer');
       var sleepSub = !sl ? 'Off' : (sl === -1 ? 'End of current song' : sl + ' min');
-      showSheet('<h3 style="margin-bottom:10px">More</h3><div class="sleepopts">' +
+      showSheet('<h3 style="margin-bottom:10px">More</h3>' +
+        // jm-v170: the speed buttons live in their own labeled section,
+        // "Playback speed" — they used to float unlabeled at the top with
+        // only the current one (1×) highlighted, so it was not clear what
+        // they were.
+        '<div style="margin-bottom:14px"><div style="font-weight:700;font-size:14px;margin-bottom:8px">Playback speed</div><div class="sleepopts">' +
         [0.75, 1, 1.25, 1.5].map(function (v) {
           return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
-        }).join('') + '</div>' +
+        }).join('') + '</div></div>' +
         '<button class="setrow" data-action="toggle-private"><span class="mid"><span class="t">🔒 Private session</span><span class="s">' + (App.store.get('privateSession') ? 'On — this listen is not recorded' : 'Off — plays are recorded') + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         '<button class="setrow" data-action="sleep-menu"><span class="mid"><span class="t">☾ Sleep timer</span><span class="s">' + sleepSub + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         // Stream E: voice control lives here (not a 6th tool-row button —
