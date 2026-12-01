@@ -1604,14 +1604,16 @@
   // bridge there is no banner at all, never an empty or dead one. Tapping
   // "Update now" runs the SAME bridge path as Settings "Check now"
   // (data-action="check-updates").
+  // jm-v168: a centered pop-up in the middle of the page, not a bar on
+  // top (his words 2026-11-30).
   function updateBannerHTML() {
     if (!App._updateAvailable || App._updateDismissed) return '';
     var hasBridge = (App.player && App.player.native) || (window.JM && typeof window.JM.checkForUpdate === 'function');
     if (!hasBridge) return '';
-    return '<div class="update-banner"><span class="ub-ic">⬆</span>' +
+    return '<div class="update-modal"><div class="update-card"><span class="ub-ic">⬆</span>' +
       '<span class="ub-t">A new version' + (App._updateVersion ? ' (' + esc(App._updateVersion) + ')' : '') + ' is available</span>' +
       '<button class="btn-gold" data-action="check-updates">Update now</button>' +
-      '<button class="ub-x" data-action="dismiss-update" aria-label="Dismiss">✕</button></div>';
+      '<button class="ub-x" data-action="dismiss-update" aria-label="Dismiss">✕</button></div></div>';
   }
   function cmpVersions(a, b) {
     var pa = String(a || '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -1627,7 +1629,13 @@
     App._updateChecked = true;
     var hasBridge = (App.player && App.player.native) || (window.JM && typeof window.JM.checkForUpdate === 'function');
     if (!hasBridge) return; // no bridge, no banner — ever
-    var cur = (window.JM_CONFIG && window.JM_CONFIG.VERSION) || '';
+    // jm-v168: the current version must come from the APK itself
+    // (JM.getVersion, the real installed version). JM_CONFIG.VERSION
+    // was hardcoded at "1.24" and never updated, so the banner kept
+    // offering 1.29 to a phone already on 1.29.
+    var cur = '';
+    try { if (window.JM && typeof window.JM.getVersion === 'function') cur = window.JM.getVersion(); } catch (e) {}
+    if (!cur) cur = (window.JM_CONFIG && window.JM_CONFIG.VERSION) || '';
     function newer(v) {
       if (!v || cmpVersions(v, cur) <= 0) return;
       App._updateAvailable = true; App._updateVersion = String(v);
@@ -4436,7 +4444,11 @@
             toast('A new version' + (ev.versionName ? ' (' + ev.versionName + ')' : '') + ' is available');
             if (App.route === 'home') App.render();
           } else {
+            // jm-v168: already on the newest version — the banner must
+            // go away, not stay there telling him to update.
+            App._updateAvailable = false; App._updateVersion = '';
             toast(ev.message || "You're on the latest version");
+            if (App.route === 'home') App.render();
           }
         }
         else if (ev.type === 'sleep' && ev.done) toast('Sleep timer finished — music paused');
