@@ -15,6 +15,6 @@ window.JM_CONFIG = {
   // the bridge's getVersion instead). It is what Settings shows and what
   // the update check falls back to — keep it equal to version.json's
   // versionName at release time, or Settings goes stale again.
-  VERSION: "1.35",
+  VERSION: "1.34",
   LRC_API: "https://lrclib.net/api/get"
 };
