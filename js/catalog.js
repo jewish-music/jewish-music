@@ -369,7 +369,8 @@
     });
   };
   Catalog.prototype.latestReleases = function (n, voiceFilter, hiddenIds, hiddenSingers) {
-    var list = this.visibleSongs(voiceFilter, hiddenIds, hiddenSingers).filter(function (s) { return s.year >= 2024; });
+    // jm-v172: all years, newest first (no 2024 cutoff) — old songs stay in the list.
+    var list = this.visibleSongs(voiceFilter, hiddenIds, hiddenSingers);
     list.sort(function (a, b) { return (b.year - a.year) || (a.artist + a.title).localeCompare(b.artist + b.title); });
     return list.slice(0, n || 30);
   };
