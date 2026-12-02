@@ -36,6 +36,9 @@
       if (u0.id) this._uid = u0.id;
     }
     this._refreshing = null; // in-flight refresh promise (dedupe)
+    this._refreshFail = null; // v1.36 (#33): why the last refresh failed —
+    // 'missing' (no refresh token), 'invalid' (dead grant), 'network',
+    // 'error' (other server failure), null (last refresh worked / none).
   }
   Api.prototype.base = function () { return (window.JM_CONFIG || {}).BACKEND_URL || ''; };
   Api.prototype.key = function () { return (window.JM_CONFIG || {}).SUPABASE_ANON_KEY || ''; };
@@ -102,11 +105,19 @@
   // Exchange the stored refresh_token for a fresh access_token and
   // persist both. Returns a promise of true/false. Deduplicated: if a
   // refresh is already in flight, concurrent callers share it.
+  // v1.36 (#33): records WHY a refresh failed in _refreshFail. An
+  // invalid_grant is definitive — the token is dead — so the session is
+  // cleared (see _handleDeadSession). But first retry once with the
+  // refresh token from the NATIVE session copy: another origin may have
+  // refreshed already and stored a newer token there, while this origin
+  // still holds the rotated-out one — clearing on that would sign the
+  // user out even though a valid session exists. A network failure never
+  // clears anything (an offline boot must not sign the user out).
   Api.prototype._refreshAccess = function () {
     var self = this;
     if (self._refreshing) return self._refreshing;
     var rt = self._refreshToken || ((self.store && self.store.get('user')) || {}).refreshToken;
-    if (!rt) return Promise.resolve(false);
+    if (!rt) { self._refreshFail = 'missing'; return Promise.resolve(false); }
     self._refreshing = fetch(self.base() + '/auth/v1/token?grant_type=refresh_token', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
@@ -114,7 +125,30 @@
     }).then(function (r) {
       return r.json().then(function (j) {
         self._refreshing = null;
-        if (!r.ok || !j.access_token) return false;
+        if (!r.ok || !j.access_token) {
+          var invalid = (r.status === 400) && (j.error === 'invalid_grant' || j.error_code === 'invalid_grant' || /invalid_grant/i.test(j.error_description || ''));
+          if (invalid) {
+            var altRt = null;
+            try {
+              if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
+                var sj = window.JM.getSession();
+                if (sj) { var su = JSON.parse(sj); if (su && su.refreshToken && su.refreshToken !== rt) altRt = su.refreshToken; }
+              }
+            } catch (e) {}
+            if (altRt) {
+              self._refreshToken = altRt;
+              var u0 = (self.store && self.store.get('user')) || null;
+              if (u0) { u0.refreshToken = altRt; self.store.set('user', u0); }
+              return self._refreshAccess();
+            }
+            self._refreshFail = 'invalid';
+            self._handleDeadSession();
+            return false;
+          }
+          self._refreshFail = 'error';
+          return false;
+        }
+        self._refreshFail = null;
         self._token = j.access_token;
         if (j.refresh_token) self._refreshToken = j.refresh_token;
         // Persist the fresh tokens so the next app open uses them.
@@ -126,12 +160,85 @@
           // v1.32: the native session copy (see store.js) must get the
           // new token too, or a restore after an update would hand back
           // an expired one. Same object the store keeps.
-          try { if (typeof window !== 'undefined' && window.JM && window.JM.saveSession) window.JM.saveSession(JSON.stringify(u)); } catch (e) {}
+          self._saveNative();
         }
         return true;
       });
-    }).catch(function () { self._refreshing = null; return false; });
+    }).catch(function () { self._refreshing = null; self._refreshFail = 'network'; return false; });
     return self._refreshing;
+  };
+  // v1.36 (#28/#32/#35): persist the stored user to the native session
+  // copy (SharedPreferences — origin-independent), with the device id
+  // and a save time attached, so the device id survives origin flips
+  // and the boot reconcile can tell which copy is newer. Guarded: no
+  // bridge on web/PC. Pass nothing to clear it (sign-out).
+  Api.prototype._saveNative = function (user) {
+    var self = this;
+    try {
+      if (typeof window === 'undefined' || !window.JM || typeof window.JM.saveSession !== 'function') return;
+      if (user === null) { window.JM.saveSession(''); return; }
+      var u = user || ((self.store && self.store.get('user')) || null);
+      if (!u) return;
+      var copy = {};
+      Object.keys(u).forEach(function (k) { copy[k] = u[k]; });
+      var d = null;
+      try { d = self._deviceId(); } catch (e) {}
+      if (d) copy.deviceId = d;
+      copy.savedAt = Date.now();
+      window.JM.saveSession(JSON.stringify(copy));
+    } catch (e) {}
+  };
+  // v1.36 (#33): the session is definitively dead (refresh token
+  // invalid — revoked, rotated out, or invalidated by a password
+  // reset). Clear it everywhere — in-memory, localStorage and native —
+  // and tell the app, which toasts and routes to sign-in. Never called
+  // for a network/transient failure.
+  Api.prototype._handleDeadSession = function () {
+    var self = this;
+    self._token = null; self._refreshToken = null; self._uid = null;
+    try { if (self.store) self.store.set('user', null); } catch (e) {}
+    try { if (typeof window !== 'undefined' && window.JM && typeof window.JM.saveSession === 'function') window.JM.saveSession(''); } catch (e2) {}
+    try { if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new CustomEvent('jm-session-expired')); } catch (e3) {}
+  };
+  // v1.36 (#33): validate a restored session on boot. True when the
+  // access token is still valid or a refresh succeeds. False only when
+  // the session is definitively dead (invalid grant) — the session is
+  // cleared already by then. Offline/transient failures and a missing
+  // refresh token with a still-working access token leave the session
+  // alone, so an offline boot never signs the user out.
+  Api.prototype.validateSession = function () {
+    var self = this;
+    var u = (self.store && self.store.get('user')) || null;
+    if (!u || !u.token) return Promise.resolve(false);
+    // Read the access token expiry (no signature check — only used to
+    // decide whether a refresh attempt is needed at all).
+    var expMs = 0;
+    try {
+      var parts = String(u.token).split('.');
+      if (parts.length === 3) {
+        var payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload && payload.exp) expMs = payload.exp * 1000;
+      }
+    } catch (e) {}
+    if (expMs && expMs > Date.now() + 60000) return Promise.resolve(true);
+    return self._refreshAccess().then(function (ok) {
+      if (ok) return true;
+      if (self._refreshFail === 'invalid') return false; // already cleared
+      if (self._refreshFail === 'missing') {
+        // No refresh token to renew with — see if the access token still
+        // works (a profile fetch). A network failure must not clear the
+        // session, so only clear when we are definitely online.
+        return self._getUid().then(function (uid) {
+          if (uid) return true;
+          var online = true;
+          try { online = (typeof navigator === 'undefined' || navigator.onLine !== false); } catch (e2) {}
+          if (!online) return true;
+          self._handleDeadSession();
+          return false;
+        });
+      }
+      return true; // network / transient — leave the session alone
+    });
   };
   // POST to the admin Edge Function (privileged actions, service-role key inside).
   Api.prototype._fn = function (action, body) {
@@ -166,12 +273,37 @@
   };
 
   Api.prototype._deviceId = function () {
+    // v1.36 (#28): the device id must be stable per PHYSICAL phone, but
+    // localStorage is per-origin — file:// and https:// minted different
+    // ids for the same phone, so one phone registered as two devices.
+    // The native session copy is origin-independent and carries the
+    // device id (see _saveNative); the store restore seeds it into the
+    // deviceId key, and the stored user can carry it too. Prefer those
+    // before minting a new one.
     var d = this.store.get('deviceId');
+    if (!d) {
+      var u = (this.store && this.store.get('user')) || null;
+      if (u && u.deviceId) d = u.deviceId;
+    }
     if (!d) {
       d = 'dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       this.store.set('deviceId', d);
     }
     return d;
+  };
+  // v1.36 (#27): a device-row delete that failed at sign-out (offline)
+  // is stashed in the store and retried here — on the next sign-in or
+  // boot — so a failed cleanup does not leak the row forever.
+  Api.prototype._flushPendingDeviceCleanup = function () {
+    var self = this;
+    var p = (self.store && self.store.get('pendingDeviceCleanup')) || null;
+    if (!p || !p.user_id || !p.device_id) return Promise.resolve(false);
+    return self._req('DELETE', '/rest/v1/devices?user_id=eq.' + encodeURIComponent(p.user_id) +
+      '&device_id=eq.' + encodeURIComponent(p.device_id)).then(function (r) {
+        if (r && r.error) return false;
+        self.store.set('pendingDeviceCleanup', null);
+        return true;
+      }).catch(function () { return false; });
   };
 
   /* ---------- auth ---------- */
@@ -194,9 +326,39 @@
         if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Sign-up failed' };
         var token = j.access_token || (j.session && j.session.access_token);
         if (token) self._token = token;
-        if (j.refresh_token || (j.session && j.session.refresh_token)) self._refreshToken = j.refresh_token || (j.session && j.session.refresh_token);
-        // The profile row is created by a DB trigger — never insert one here.
-        return { token: token, refreshToken: self._refreshToken, user: { username: u, isAdmin: false } };
+        // v1.36 (#26): assign unconditionally (|| null), like signin —
+        // the old conditional left a previous account's refresh token
+        // in place when the signup response carried no session.
+        self._refreshToken = j.refresh_token || (j.session && j.session.refresh_token) || null;
+        // v1.36 (#36): register the device and return the full user
+        // shape (id, locks, maxDevices) like signin. The old code
+        // returned a bare {username, isAdmin:false} with no id, so a
+        // sign-out after a signup could never clean up a device row and
+        // max_devices was never enforced until the first fresh sign-in.
+        // The profile row is created by a DB trigger — if it is not
+        // visible yet, fall back to the minimal shape, never fail signup.
+        return self._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u) +
+          '&select=id,username,role,disabled,max_devices,locks').then(function (rows) {
+          var prof = (rows && !rows.error && rows[0]) || null;
+          var locks = (prof && prof.locks) || {};
+          var user = {
+            username: (prof && prof.username) || u, isAdmin: (prof && prof.role === 'admin') || false,
+            locks: { videos: !!locks.videos, womenVoices: !!locks.women, downloads: !!locks.downloads },
+            maxDevices: (prof && prof.max_devices) || 0, id: (prof && prof.id) || null
+          };
+          if (prof) self._uid = prof.id;
+          return self._req('POST', '/rest/v1/rpc/register_device', {
+            p_device_id: self._deviceId(),
+            p_device_label: 'Android',
+            p_user_agent: (navigator && navigator.userAgent) || ''
+          }).then(function (reg) {
+            if (reg && reg.ok === false && reg.reason === 'max_devices_reached') {
+              return { error: 'Too many devices signed in for this account (max ' + (reg.max_devices || user.maxDevices || '?') + '). Ask the admin.' };
+            }
+            self._log('signup', u, 'Signed up.');
+            return { token: token, refreshToken: self._refreshToken, user: user };
+          });
+        });
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   };
@@ -220,17 +382,44 @@
         return r.json().then(function (j) {
           if (r.status === 401) return { _retry401: true, error: j.msg || j.error_description || j.message || 'Could not change password' };
           if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Could not change password' };
-          return { ok: true };
+          return { ok: true, _j: j };
         });
       });
     };
     return put(tok).then(function (res) {
-      if (!res._retry401) return res;
+      if (!res._retry401) return self._afterPasswordChange(res);
       return self._refreshAccess().then(function (ok) {
         if (!ok || !self._token) return { error: res.error };
-        return put(self._token);
+        return put(self._token).then(function (res2) { return self._afterPasswordChange(res2); });
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
+  };
+  // v1.36 (#35): a password change can rotate the session — persist any
+  // tokens the server returned (stored user + native copy); if it
+  // returned none, force a refresh and re-save, so the native + stored
+  // copies never keep pre-change dead tokens.
+  Api.prototype._afterPasswordChange = function (res) {
+    var self = this;
+    if (!res || !res.ok) return res;
+    var j = res._j || {};
+    var nt = j.access_token || (j.session && j.session.access_token) || null;
+    var nrt = j.refresh_token || (j.session && j.session.refresh_token) || null;
+    if (nt) {
+      self._token = nt;
+      if (nrt) self._refreshToken = nrt;
+      var u = (self.store && self.store.get('user')) || null;
+      if (u) {
+        u.token = nt;
+        if (nrt) u.refreshToken = nrt;
+        self.store.set('user', u);
+      }
+      self._saveNative();
+      return { ok: true };
+    }
+    return self._refreshAccess().then(function () {
+      self._saveNative();
+      return { ok: true };
+    });
   };
 
   Api.prototype.signin = function (u, p) {
@@ -293,11 +482,33 @@
     var self = this;
     var u = (this.store && this.store.get('user')) || null;
     var did = this.store.get('deviceId');
-    var done = Promise.resolve();
-    if (u && u.token && self._uid && did) {
-      done = self._req('DELETE', '/rest/v1/devices?user_id=eq.' + encodeURIComponent(self._uid) +
-        '&device_id=eq.' + encodeURIComponent(did));
-    }
+    // v1.36 (#27): use the STORED profile id for the device DELETE —
+    // self._uid is null after a restart (only a fresh signin sets it),
+    // so the old guard skipped the DELETE and the device row leaked
+    // forever. Fall back to a lookup when the stored user has no id
+    // (sign-ins from before #5).
+    var uid = (u && u.id) || self._uid || null;
+    var uidP = uid ? Promise.resolve(uid) : self._getUid();
+    var deviceRowLeft = false;
+    var done = uidP.then(function (resolvedUid) {
+      if (resolvedUid && u && u.token && did) {
+        return self._req('DELETE', '/rest/v1/devices?user_id=eq.' + encodeURIComponent(resolvedUid) +
+          '&device_id=eq.' + encodeURIComponent(did)).then(function (r) {
+            if (r && r.error) {
+              deviceRowLeft = true;
+              // Stash it for a retry on the next sign-in/boot instead
+              // of leaking the row silently.
+              try { self.store.set('pendingDeviceCleanup', { user_id: resolvedUid, device_id: did }); } catch (e) {}
+            } else {
+              try { self.store.set('pendingDeviceCleanup', null); } catch (e2) {}
+            }
+          }).catch(function () {
+            deviceRowLeft = true;
+            try { self.store.set('pendingDeviceCleanup', { user_id: resolvedUid, device_id: did }); } catch (e3) {}
+          });
+      }
+      return null;
+    });
     if (u && u.token) {
       done = done.then(function () {
         return fetch(self.base() + '/auth/v1/logout', {
@@ -306,8 +517,16 @@
         }).catch(function () {});
       });
     }
-    self._token = null; self._uid = null;
-    return done.then(function () { return { ok: true }; });
+    // v1.36 (#26): clear the refresh token too — the old code kept it,
+    // so a later 401 minted the PREVIOUS account's access token into
+    // the NEXT account's stored user.
+    self._token = null; self._refreshToken = null; self._uid = null;
+    // v1.36 (#30): clear the native session copy HERE, not only in
+    // app.js — any caller of api.signout() used to leave the
+    // SharedPreferences copy intact, so the next boot resurrected the
+    // signed-out user.
+    try { if (typeof window !== 'undefined' && window.JM && typeof window.JM.saveSession === 'function') window.JM.saveSession(''); } catch (e) {}
+    return done.then(function () { return deviceRowLeft ? { ok: true, deviceRowLeft: true } : { ok: true }; });
   };
 
   /* ---------- sync ---------- */
@@ -471,6 +690,10 @@
   // the error to toast.
   Api.prototype.adminCreateUser = function (u, p, opts) {
     var self = this;
+    // v1.36 (#34): normalize like signup/signin — an admin typing
+    // "Shloime" created Shloime@jm-users.local, a DIFFERENT account
+    // from shloime, which the user could then never sign into.
+    u = (u || '').trim().toLowerCase(); p = (p || '').trim();
     opts = opts || {};
     var locks = opts.locks || {};
     var dbLocks = { videos: !!locks.videos, women: !!locks.womenVoices, downloads: !!locks.downloads };
@@ -534,6 +757,9 @@
 
   Api.prototype.adminResetPassword = function (u, p) {
     var self = this;
+    // v1.36 (#34): trim the password (a trailing space from the phone
+    // keyboard is invisible but makes the new password wrong).
+    p = (p || '').trim();
     return self._userIdByName(u).then(function (id) {
       if (!id) return { error: 'User not found' };
       return self._fn('reset_password', { user_id: id, password: p }).then(function (r) {
