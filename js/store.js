@@ -62,6 +62,30 @@
         Object.keys(saved).forEach(function (k) { this.data[k] = saved[k]; }.bind(this));
       }
     } catch (e) { /* private mode etc. — run in memory */ }
+    // v1.32: sign-in survives APK updates. WebView localStorage is
+    // PER-ORIGIN, and the app runs on file:// sometimes and https://
+    // other times (bundled-first, reload-to-live), so a sign-in stored
+    // under one origin is invisible under the other and an update
+    // looked like a sign-out. The native shell keeps a copy in
+    // SharedPreferences (origin-independent, survives updates); when
+    // this origin has no user, restore it from there and persist it
+    // for this origin too. Web/PC has no JM bridge — a no-op there.
+    // Everything is guarded: a missing bridge or bad JSON never
+    // breaks boot.
+    if (!this.data.user) {
+      try {
+        if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
+          var sj = window.JM.getSession();
+          if (sj) {
+            var su = JSON.parse(sj);
+            if (su && typeof su === 'object' && su.username) {
+              this.data.user = su;
+              this.save();
+            }
+          }
+        }
+      } catch (e) { /* stay signed out */ }
+    }
     // Stream C: autoplay defaults to the autoQueue setting (ON unless the
     // user turned Auto-Queue off) — but only when no explicit autoplay
     // choice was ever saved, so a saved choice is never overwritten.
