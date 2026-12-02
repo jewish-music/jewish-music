@@ -52,7 +52,8 @@
     volumeLeveling: false, crossfade: 0, gapless: true,
     audioQualityWifi: 'high', audioQualityMobile: 'medium',
     dataSaver: false, offlineOnly: false, wifiOnlyDownloads: false,
-    acapellaOnly: false, autoQueue: true, keepAwake: false,
+    acapellaOnly: false, autoSefira: true, // jm-v204: autoSefira turns Acapella Only on by itself during Sefirat HaOmer and the Three Weeks
+    autoQueue: true, keepAwake: false,
     // Stream C: keep playing similar songs when a list ends. The native
     // player already auto-queues (PlayerManager.autoQueueMore, driven by
     // autoQueue); this key is the JS-side switch for the web/PC player,
@@ -297,6 +298,19 @@
     delete this.data.downloads[id]; this.save();
   };
 
+  // jm-v204: the EFFECTIVE Acapella Only — the manual switch, OR the
+  // automatic Sefirat HaOmer / Three Weeks mode when it is on and those
+  // dates are on (HebrewCal, no library). The manual switch still works
+  // and turning it on always turns the filter on; turning the automatic
+  // mode off in Settings stops the date-based part.
+  Store.prototype.acapellaEffective = function () {
+    if (this.data.acapellaOnly) return true;
+    if (this.data.autoSefira === false) return false;
+    try {
+      return !!(window.HebrewCal && HebrewCal.inSefiraOrThreeWeeks(new Date()));
+    } catch (e) { return false; }
+  };
+
   // --- history / Smart Mixes ---
   Store.prototype.recordPlay = function (videoId, finished) {
     // Stream G: Private session — when ON, listening is NOT recorded in
@@ -344,7 +358,9 @@
         // Stream D: STRICT per-song title match (the catalog's rule) —
         // the old genre check let non-acapella songs from acapella
         // artists through and hid acapella songs from other artists.
-        if (self.data.acapellaOnly) {
+        // jm-v204: the effective value includes the automatic Sefira /
+        // Three Weeks mode, not just the manual switch.
+        if (self.acapellaEffective()) {
           var at = ((s.title || '') + ' ' + (s.album || '') + ' ' + (s.search || '')).toLowerCase();
           if (!/\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(at)) return false;
         }
@@ -519,6 +535,37 @@
       if (pool.length < 3) return;
       mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: boostUp(pool).slice(0, 30).map(function (s) { return s.videoId; }) });
     });
+    // jm-v204: occasion mixes (Kosher Music's "Kosher Music Choice").
+    // Same pool rule as the moods (genre or title keywords), but the
+    // pick is SEEDED BY THE WEEK — a new selection every week, stable
+    // all week (Discover Weekly's weekKey, no stored state).
+    var OCCASIONS = [
+      { id: 'occ-shabbat', title: 'Shabbat', genres: ['Chazzanut', 'Chill'], kw: /shabbos|shabbat|zemirot|zmirot|zmiros|lecha dodi|sholom aleichem|kiddush|shabbos kodesh/, sub: 'Calm songs for Shabbos' },
+      { id: 'occ-simcha', title: 'Simcha', genres: ['Bands', 'Chasidish'], kw: /simcha|freilach|freilich|chasunah|chassunah|wedding|chuppah|mazel tov|hora|dance|lechaim/, sub: 'Freilach songs for a simcha' },
+      { id: 'occ-kumzitz', title: 'Kumzitz', genres: ['Chazzanut', 'Chill'], kw: /kumzitz|kumzits|nigun|niggun|campf|sing along|shira|around the table/, sub: 'Sing along around the table' }
+    ];
+    OCCASIONS.forEach(function (oc) {
+      var pool = allVis.filter(function (s) {
+        var g = (catalog.byId[s.artistId] || {}).g;
+        var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
+        return oc.genres.indexOf(g) !== -1 || oc.kw.test(hay);
+      });
+      if (pool.length < 3) return;
+      mixes.push({ id: oc.id, title: oc.title, sub: oc.sub, emoji: '♪', songs: seededOrder(pool, oc.id + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
+    });
+    // jm-v204: holiday mode — when a holiday is on (Chanukah, Purim,
+    // Pesach, Sukkot, from the Hebrew calendar), its songs get a mix.
+    // It appears in Smart Mixes only while the holiday lasts.
+    try {
+      var hol = (typeof window !== 'undefined' && window.HebrewCal) ? HebrewCal.holiday(new Date()) : null;
+      if (hol) {
+        var hpool = allVis.filter(function (s) {
+          var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
+          return hol.kw.test(hay);
+        });
+        if (hpool.length >= 3) mixes.push({ id: 'mix-holiday-' + hol.key, title: hol.title, sub: hol.sub, emoji: '✦', songs: seededOrder(hpool, 'holiday:' + hol.key + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
+      }
+    } catch (e) {}
     // Fallback when there is no history yet: a starter mix from the whole catalog.
     if (!mixes.length) {
       var all = vis(catalog.songs);
