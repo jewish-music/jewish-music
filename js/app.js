@@ -158,6 +158,14 @@
   // constructs the store.
   window.addEventListener('jm-save-failed', function () { toast("Couldn't save — storage full"); });
   window.addEventListener('jm-store-corrupt', function () { toast("Your saved data couldn't be read"); });
+  // v1.36 (#33): the session died (refresh token invalid — revoked,
+  // rotated out, or invalidated by a password reset). The Api already
+  // cleared the stored + native copies; tell the user and send them to
+  // sign in instead of leaving a zombie signed-in state.
+  window.addEventListener('jm-session-expired', function () {
+    toast('Your sign-in expired — please sign in again');
+    try { App.go('signin'); } catch (e) {}
+  });
   // v1.35 (#16): a play was recorded — sync the history (debounced).
   window.addEventListener('jm-history', function () { if (App.syncSoon) App.syncSoon(); });
   // v1.32: keep the native session copy in sync (see store.js). The
@@ -169,7 +177,17 @@
   function saveNativeSession(user) {
     try {
       if (typeof window !== 'undefined' && window.JM && window.JM.saveSession) {
-        window.JM.saveSession(user ? JSON.stringify(user) : '');
+        if (!user) { window.JM.saveSession(''); return; }
+        // v1.36 (#28/#32): the native copy carries the device id and a
+        // save time, so the device id survives origin flips and the
+        // boot reconcile can tell which copy is newer.
+        var copy = {};
+        Object.keys(user).forEach(function (k) { copy[k] = user[k]; });
+        var d = null;
+        try { d = App.store ? App.store.get('deviceId') : null; } catch (e) {}
+        if (d) copy.deviceId = d;
+        copy.savedAt = Date.now();
+        window.JM.saveSession(JSON.stringify(copy));
       }
     } catch (e) {}
   }
@@ -785,6 +803,10 @@
       var song = App.catalog.songById(t.dataset.play);
       if (song) {
         if (!requireLoginOk()) { App.go('signin'); return; }
+        // v1.36 (#61): the player is created after the catalog loads —
+        // a tap before that threw (App.player null) and the screen
+        // never swapped. Say so instead of dying silently.
+        if (!App.player) { toast('Still loading…'); return; }
         // v1.24: a VIDEO card plays in video mode (Videos tab, video lists).
         // jm-v169: a MUSIC card plays in audio mode. The mode used to be
         // sticky — once you had watched a video, tapping a song in Music
@@ -1249,6 +1271,7 @@
       var list = App._lastList || [];
       if (!list.length) { toast('Nothing to play here yet'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
       App.player.playSong(list[0], list);
       App.go('nowplaying'); return;
     }
@@ -1257,6 +1280,7 @@
       var shList = App._lastList || [];
       if (!shList.length) { toast('Nothing to play here yet'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
       var sh2 = shList.slice();
       for (var i = sh2.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = sh2[i]; sh2[i] = sh2[j]; sh2[j] = tmp; }
       App._lastList = sh2;
@@ -1325,6 +1349,7 @@
       var shSongs = App.catalog.artistSongs(d.artist);
       if (!shSongs.length) { toast('No songs for this singer'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
       var sh = shSongs.slice();
       for (var i = sh.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = sh[i]; sh[i] = sh[j]; sh[j] = tmp; }
       App._lastList = sh;
@@ -1585,12 +1610,17 @@
     }
     if (action === 'switch-account') {
       if (!window.confirm('Are you sure you want to switch accounts? This signs you out.')) return;
-      App.api.signout();
-      App.store.set('user', null);
-      saveNativeSession(null);
-      App.restorePreLockSettings();
-      App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
-      App.go('signin');
+      // v1.36 (#27): wait for the server sign-out (device row cleanup)
+      // before clearing local state — the old code toasted "Signed out"
+      // before the server answered, so a failed cleanup looked like a
+      // success.
+      App.api.signout().then(function () {
+        App.store.set('user', null);
+        saveNativeSession(null);
+        App.restorePreLockSettings();
+        App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
+        App.go('signin');
+      });
       return;
     }
     if (action === 'check-updates') {
@@ -1923,8 +1953,12 @@
       if (kind === 'latest') {
         var allSongs = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
         allSongs.sort(function (a, b) { return (b.year || 0) - (a.year || 0) || (a.artist + a.title).localeCompare(b.artist + b.title); });
-        setList(allSongs);
+        // v1.36 (#62): Play All / Select all act on App._lastList — the
+        // old code stored the whole catalog here while only showing
+        // 300, so Play All queued ~29k songs. Store the displayed
+        // slice, like every other list does.
         list = applyListSort(allSongs).slice(0, 300);
+        setList(list);
       } else {
         list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
       }
@@ -1954,7 +1988,9 @@
       title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
       // jm-v172: total real videos (all years) for the header; render the newest 60.
       var vidsAll = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return App.catalog.realVideos.has(s.videoId); }).sort(function (a, b) { return (b.year || 0) - (a.year || 0); });
-      var vids = vidsAll.slice(0, 60); setList(vidsAll);
+      // v1.36 (#62): store the displayed 60, not all 7,860 — Play All /
+      // Select all act on _lastList.
+      var vids = vidsAll.slice(0, 60); setList(vids);
       // Tab's list page: detail-hero header (square thumb + title + Play /
       // Shuffle) + rows, with a layout switch to the card grid. The layout
       // choice is global (listLayout in the store) so it applies everywhere.
@@ -2089,6 +2125,10 @@
   };
 
   Screens.album = function (arg) {
+    // v1.36 (#61): the player is created after the catalog loads — a
+    // deep link before that threw (App.player null) and the screen
+    // never swapped. Show Loading… instead.
+    if (!App.player) return '<div class="empty">Loading…</div>';
     var artistId = arg[0], name = arg[1] || '';
     var a = App.catalog.byId[artistId];
     var al = App.catalog.albums.filter(function (x) { return x.artistId === artistId && x.name === name; })[0];
@@ -2245,11 +2285,16 @@
         return '<button class="setrow" data-album="' + esc(x.artistId + '/' + x.name) + '"><img src="' + esc(x.cover) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(x.name) + '</span><span class="s">' + esc(x.artist) + ' • ' + x.count + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }).join('') + '</div>';
     }
-    if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'playlist', 'favorites', 'downloads', 'recently', 'singer', 'album', 'history'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
+    if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'videos', 'featured'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
       if (!q.trim()) return emptySearchHTML('Search songs in this list…');
       var needle = q.trim().toLowerCase();
       var lr = App._lastList.filter(function (sg) {
-        return ((sg.t || '') + ' ' + (sg.a || '') + ' ' + (sg.h || '')).toLowerCase().indexOf(needle) !== -1;
+        // v1.36 (#60): song objects have title/artist/artistHebrew/
+        // album — the old code read sg.t/sg.a/sg.h, which do not exist,
+        // so every in-list search returned nothing. Only real list/
+        // kinds are searched here (playlist/favorites/downloads are
+        // separate routes, not list kinds).
+        return ((sg.title || '') + ' ' + (sg.artist || '') + ' ' + (sg.artistHebrew || '') + ' ' + (sg.album || '')).toLowerCase().indexOf(needle) !== -1;
       });
       if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
       return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + listToolsInlineHTML() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
@@ -2372,6 +2417,7 @@
   };
 
   Screens.playlist = function (arg) {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var p = App.store.playlist(arg[0]);
     if (!p) return '<div class="empty">Playlist not found.</div>';
     var songs = p.songs.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
@@ -2404,6 +2450,7 @@
   };
 
   Screens.downloads = function () {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var st = App.store;
     var ids = Object.keys(st.get('downloads'));
     var songs = ids.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
@@ -2422,6 +2469,7 @@
   };
 
   Screens.queue = function () {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var q = App.player.queue, idx = App.player.index;
     // Stream C: tapping a queue row plays from the queue, at that song
     // (the play tap uses App._lastList as the queue).
@@ -2837,6 +2885,7 @@
 
   /* ---------- now playing / lyrics ---------- */
   Screens.nowplaying = function () {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var p = App.player, song = p.current;
     if (!song) return '<div class="empty"><div class="big">♪</div>Nothing playing.<br>Pick a song from Home, Search, or your Library.</div>';
     return '<div id="np-root">' + nowPlayingHTML() + '</div>';
@@ -2898,6 +2947,7 @@
 
   App.renderNowPlaying = function (full) {
     if (App.route !== 'nowplaying') return;
+    if (!App.player) return; // v1.36 (#61): not created until the catalog loads
     var root = $('#np-root');
     if (!root || full) { if (App.route === 'nowplaying') { var m = $('#screen'); if (m && App.player.current) m.innerHTML = Screens.nowplaying(); } }
     // Move the web YouTube player into the video box when in video mode.
@@ -2973,6 +3023,7 @@
 
   function updateProgressUI() {
     var p = App.player;
+    if (!p) return; // v1.36 (#61): called from player events / render before the player exists
     var seek = $('#np-seek');
     if (seek) {
       var dur = Math.max(1, Math.round(p.duration || 0));
@@ -3000,6 +3051,7 @@
   }
 
   Screens.lyrics = function () {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var song = App.player.current;
     if (!song) return '<div class="empty">Play a song first, then open its lyrics here.</div>';
     return '<div style="display:flex;gap:12px;align-items:center;margin:4px 0 12px"><img src="' + esc(thumb(song)) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><div style="min-width:0"><b>' + esc(song.title) + '</b><div style="color:var(--muted);font-size:13px">' + esc(song.artist) + '</div></div></div>' +
@@ -3018,6 +3070,7 @@
   }
 
   App.renderLyrics = function () {
+    if (!App.player) return; // v1.36 (#61): called from afterRender before the player exists
     var song = App.player.current;
     if (!song) return;
     var body = $('#lyrics-body');
@@ -3273,6 +3326,7 @@
   };
 
   Screens.eq = function () {
+    if (!App.player) return '<div class="empty">Loading…</div>'; // v1.36 (#61)
     var st = App.store;
     var presets = ['Flat', 'Bass Boost', 'Vocal', 'Warm', 'Concert'];
     var bands = ['60 Hz', '250 Hz', '1 kHz', '4 kHz', '12 kHz'];
@@ -3615,13 +3669,17 @@
     // v1.18: play an artist's songs from the ⋮ menu on the Singers page.
     if (a === 'play-artist') {
       hideSheet();
-      var artist = App.catalog.byId[d.artist];
-      if (!artist) return;
-      var asongs = (artist.songs || []).map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+      // v1.36 (#59): artist.songs are raw arrays [videoId, title, …],
+      // not id strings — songById(array) always returned null; and
+      // App.play never existed. Play through the player like every
+      // other play tap.
+      var asongs = App.catalog.artistSongs(d.artist);
       if (!asongs.length) { toast('No songs for this singer.'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; }
       App._lastList = asongs;
-      App.play(asongs[0]);
+      App.player.playSong(asongs[0], asongs);
+      App.go('nowplaying');
       return;
     }
     if (a === 'remove-from-playlist') {
@@ -3760,14 +3818,22 @@
     }
     if (a === 'signout') {
       if (!window.confirm('Are you sure you want to sign out?')) return;
-      App.api.signout();
-      App.store.set('user', null);
-      saveNativeSession(null);
-      // v1.16: signing out clears the admin's locks for this account —
-      // the device goes back to its owner's own settings.
-      App.restorePreLockSettings();
-      App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
-      toast('Signed out'); App.render(); return;
+      // v1.36 (#27): wait for the server sign-out (device row cleanup)
+      // before clearing local state and toasting — the old code toasted
+      // "Signed out" before the server answered, so a failed cleanup
+      // looked like a success.
+      App.api.signout().then(function (r) {
+        App.store.set('user', null);
+        saveNativeSession(null);
+        // v1.16: signing out clears the admin's locks for this account —
+        // the device goes back to its owner's own settings.
+        App.restorePreLockSettings();
+        App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
+        if (r && r.deviceRowLeft) toast('Signed out — this device could not be removed right now');
+        else toast('Signed out');
+        App.render();
+      });
+      return;
     }
     if (a === 'pin-setup') {
       showSheet('<h3 style="margin-bottom:6px">PIN for filters</h3><p style="color:var(--muted);line-height:1.5">A 4-digit PIN. Changing Block videos or Women’s voices will ask for it.</p>' +
@@ -4627,6 +4693,15 @@
     // fresh origin the local store is empty and an early push would
     // overwrite the server copy of the library.
     App.bootSync();
+    // v1.36 (#27): retry a device-row delete that failed at sign-out.
+    App.api._flushPendingDeviceCleanup().catch(function () {});
+    // v1.36 (#33): validate a restored session — a dead refresh token
+    // leaves the user looking signed in while every backend call 401s.
+    // Validation only clears the session on a definitive invalid
+    // grant; offline/transient failures leave it alone.
+    if (App.store.get('user')) {
+      App.api.validateSession().catch(function () {});
+    }
     // v1.34 (#7): flush a pending sync push when the app is hidden or
     // paused, so a change is not left unpushed just because the user
     // switched away. Best-effort on pagehide (the fetch may not finish).
