@@ -3,6 +3,31 @@
 (function () {
   'use strict';
   var KEY = 'jm-store-v1';
+  var BAK_KEY = 'jm-store-v1.bak'; // last good copy — recovery if KEY is torn/corrupt
+
+  // Keys set through the store that are not in DEFAULTS (kept, with their
+  // expected type, so a stored null cannot break boot).
+  var EXTRA_TYPES = { deviceId: 'string', listLayout: 'string', songFlags: 'map' };
+
+  // Coerce a loaded value to the type its key is supposed to have, so a
+  // stored null (or a wrong-typed value from an older build) can never
+  // throw on boot — e.g. favorites: null used to break isFav().
+  function validValue(k, v) {
+    var d = DEFAULTS[k];
+    if (d !== undefined) {
+      if (Array.isArray(d)) return Array.isArray(v) ? v : [];
+      if (d === null) return (v === null || (v && typeof v === 'object')) ? v : null; // user
+      if (typeof d === 'object') return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+      if (typeof d === 'number') return (typeof v === 'number' && isFinite(v)) ? v : d;
+      if (typeof d === 'boolean') return (typeof v === 'boolean') ? v : d;
+      if (typeof d === 'string') return (typeof v === 'string') ? v : d;
+      return v;
+    }
+    var want = EXTRA_TYPES[k];
+    if (want === 'map') return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+    if (want === 'string') return (typeof v === 'string') ? v : '';
+    return v; // unknown key: pass through
+  }
 
   var DEFAULTS = {
     theme: 'gold',                 // v1.24: 'gold' (Dark Gold) | 'oled' (Pure Black) | 'midnight'
@@ -54,12 +79,32 @@
 
   function Store() {
     this.data = JSON.parse(JSON.stringify(DEFAULTS));
-    var saved = null;
+    this._saveFailed = false; // set while a save keeps failing (one toast per episode)
+    this._storeCorrupt = false;
+    var saved = null, raw = null;
     try {
-      var raw = localStorage.getItem(KEY);
+      raw = localStorage.getItem(KEY);
       if (raw) {
-        saved = JSON.parse(raw);
-        Object.keys(saved).forEach(function (k) { this.data[k] = saved[k]; }.bind(this));
+        try { saved = JSON.parse(raw); }
+        catch (e) {
+          // Primary unreadable (torn write / crash) — try the backup
+          // before giving up and starting empty.
+          try {
+            var bak = localStorage.getItem(BAK_KEY);
+            if (bak) { saved = JSON.parse(bak); raw = bak; }
+          } catch (e2) { saved = null; }
+          if (!saved) {
+            // Both copies unreadable: do NOT silently start empty.
+            this._storeCorrupt = true;
+            try { window.dispatchEvent(new CustomEvent('jm-store-corrupt')); } catch (e3) {}
+          }
+        }
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+          var self = this;
+          Object.keys(saved).forEach(function (k) { self.data[k] = validValue(k, saved[k]); });
+          // Keep a backup of the good copy we just loaded.
+          try { localStorage.setItem(BAK_KEY, raw); } catch (e4) {}
+        }
       }
     } catch (e) { /* private mode etc. — run in memory */ }
     // v1.32: sign-in survives APK updates. WebView localStorage is
@@ -91,8 +136,37 @@
     // choice was ever saved, so a saved choice is never overwritten.
     if (!saved || !('autoplay' in saved)) this.data.autoplay = this.data.autoQueue !== false;
   }
+  // Returns true on success, false on failure. Storage-full is handled,
+  // not swallowed: history (the biggest prunable chunk) is cut to 100
+  // and the write retried once; if it still fails, an event fires so
+  // the app can tell the user instead of silently losing every change.
+  // Favorites and playlists are never pruned.
   Store.prototype.save = function () {
-    try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) {}
+    var r = this._writeStore();
+    if (r === true) return true;
+    if (r === 'quota') {
+      try { this.data.history = (this.data.history || []).slice(0, 100); } catch (e) {}
+      if (this._writeStore() === true) return true;
+    }
+    if (!this._saveFailed) {
+      this._saveFailed = true;
+      try { window.dispatchEvent(new CustomEvent('jm-save-failed')); } catch (e2) {}
+    }
+    return false;
+  };
+  // One write attempt: primary + backup. Returns true, 'quota', or false.
+  Store.prototype._writeStore = function () {
+    var json;
+    try { json = JSON.stringify(this.data); } catch (e) { return false; }
+    try {
+      localStorage.setItem(KEY, json);
+      try { localStorage.setItem(BAK_KEY, json); } catch (e2) {}
+      this._saveFailed = false;
+      return true;
+    } catch (e) {
+      var q = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+      return q ? 'quota' : false;
+    }
   };
   Store.prototype.get = function (k) { return this.data[k]; };
   Store.prototype.set = function (k, v) { this.data[k] = v; this.save(); };
