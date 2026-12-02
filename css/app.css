@@ -28,6 +28,12 @@ body.theme-midnight{
   --accent:#6cb4ff; --accent-bright:#a3d1ff; --accent-dim:rgba(108,180,255,.16); --accent-text:#081120;
 }
 *{box-sizing:border-box;margin:0;padding:0}
+/* No blue box around a tapped button: the WebView draws its default
+   focus outline on every tap and it stays until the next tap. Remove it
+   on buttons/links (keyboard users still get the :focus-visible ring). */
+button,a,[role="button"]{-webkit-tap-highlight-color:transparent;outline:none}
+button:focus,a:focus{outline:none}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:15px;
   -webkit-font-smoothing:antialiased;overflow:hidden}
