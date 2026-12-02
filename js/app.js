@@ -1926,7 +1926,9 @@
     var c = App.catalog, vf = App.store.get('voiceFilter');
     var st = App.store;
     // jm-v172: Videos from ALL years (not just 2024+), newest first.
-    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return App.catalog.realVideos.has(s.videoId); }).sort(function (a, b) { return (b.year || 0) - (a.year || 0); }).slice(0, 30);
+    // jm-v194: sorted-videos list is cached in the catalog (was a 29k
+    // filter+sort on every Home render).
+    var vids = c.visibleVideosSorted(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).slice(0, 30);
     App._lastList = vids;
     // Top Video Artists: the artists with the most videos in the catalog.
     var byArtist = {};
@@ -2041,7 +2043,9 @@
     } else if (kind === 'videos' || kind === 'featured') {
       title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
       // jm-v172: total real videos (all years) for the header; render the newest 60.
-      var vidsAll = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return App.catalog.realVideos.has(s.videoId); }).sort(function (a, b) { return (b.year || 0) - (a.year || 0); });
+      // jm-v194: sorted-videos list is cached in the catalog (was a 29k
+      // filter+sort on every Videos render).
+      var vidsAll = c.visibleVideosSorted(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
       // v1.36 (#62): store the displayed 60, not all 7,860 — Play All /
       // Select all act on _lastList.
       var vids = vidsAll.slice(0, 60); setList(vids);
