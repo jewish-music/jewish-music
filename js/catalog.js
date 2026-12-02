@@ -173,10 +173,23 @@
   // YouTube Music and the uploader via oEmbed, then append the videoId.
   Catalog.prototype.load = function () {
     var self = this;
+    // v1.35 (#24): load each file on its own, with a fallback — the old
+    // Promise.all meant one failed file killed the whole app (no player,
+    // "Could not load the music catalog"). real-videos.json only feeds
+    // the Videos tab, so it falls back to an empty set; music/women fall
+    // back to no artists. Only when BOTH song files fail is it an error.
+    function loadOne(rel, fallback) {
+      return fetchJSON(rel).catch(function () { return fallback; });
+    }
     return Promise.all([
-      fetchJSON('music.json'), fetchJSON('women.json'), fetchJSON('real-videos.json')
+      loadOne('music.json', { artists: [] }),
+      loadOne('women.json', { artists: [] }),
+      loadOne('real-videos.json', [])
     ]).then(function (res) {
       var men = res[0], women = res[1];
+      if (!(men.artists || []).length && !(women.artists || []).length) {
+        throw new Error('Could not load the music catalog');
+      }
       self.realVideos = new Set(res[2] || []);
       self.artists = (men.artists || []).concat(women.artists || []);
       self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
