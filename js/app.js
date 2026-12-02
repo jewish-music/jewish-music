@@ -24,87 +24,15 @@
 
   var App = {
     catalog: null, store: null, api: null, player: null,
-    route: 'home', routeArg: null, homeTab: 'music', homeCat: 'All',
+    route: 'home', routeArg: null, homeTab: 'music',
     searchQ: '', lyricsCache: {}, lyricsPos: 0,
     adminTab: 'users', settingsSection: null,
     historyStack: [], // for the back rule
     started: false,
-    _artistStyle: {}, // artist id -> Tab category (raw `g` from the data files)
     _updateAvailable: false, _updateVersion: '', _updateDismissed: false, _updateChecked: false,
     _adminSettings: {} // app_settings key/value (default_max_devices, ...)
   };
   window.JMApp = App;
-
-  // v1.24 (Task C): Tab's category chips filter by the artist's ORIGINAL
-  // style — the `g` field in music.json / women.json (Hasidic, American,
-  // Israeli, Sephardi, Soul & Carlebach, Choirs, Bands, Chazzanut, Kids).
-  // catalog.js OVERWRITES a.g at load with the mood chip (Chasunah /
-  // Nigunim / ...), so the original is recovered here from the raw data
-  // files — native bridge first (Android), fetch fallback (web) — and a
-  // name/sex heuristic when neither answers. The mood genres are NOT
-  // touched: a.g stays the mood chip, the style lives in _artistStyle.
-  // Genre-filter mapping (raw g -> chip):
-  //   Hasidic / American / Israeli / Sephardi / Soul & Carlebach /
-  //   Choirs / Bands / Chazzanut / Kids: the raw `g` value as-is.
-  //   Women: sex 'f' or 'mixed' — NO artist carries g='Women' in the
-  //   data, so the Women chip is sex-based (it would otherwise be empty).
-  //   Kids is not in Tab's ANDROID_CATEGORIES but 7 artists carry g='Kids'
-  //   in women.json, so it gets a chip too rather than matching nothing.
-  App.artistStyle = function (a) {
-    if (!a) return 'Hasidic';
-    var s = App._artistStyle[a.id];
-    if (s) return s;
-    if (a.sex === 'f' || a.sex === 'mixed') return 'Women';
-    var n = (a.n || '').toLowerCase();
-    if (/\b(chazzan|chazan|cantor|chazzanut)\b/.test(n)) return 'Chazzanut';
-    if (/choir/.test(n)) return 'Choirs';
-    if (/carlebach/.test(n)) return 'Soul & Carlebach';
-    if (a.g === 'Israeli') return 'Israeli';
-    if (a.g === 'Chazzanut') return 'Chazzanut';
-    return 'Hasidic';
-  };
-  App._homeCats = function () {
-    var cats = ['Hasidic', 'Israeli', 'Sephardi', 'Soul & Carlebach', 'Choirs', 'Bands', 'Chazzanut', 'Women'];
-    var present = {};
-    App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).forEach(function (a) { present[App.artistStyle(a)] = true; });
-    var out = ['All'];
-    cats.forEach(function (c) { if (present[c]) out.push(c); });
-    if (present['Kids']) out.push('Kids');
-    return out;
-  };
-  // Display label for a category: 'Hasidic' is shown as 'Chasidish'.
-  // The internal key stays 'Hasidic' (it is a data value in music.json).
-  function catLabel(c) { return c === 'Hasidic' ? 'Chasidish' : c; }
-  App._loadArtistStyles = function () {
-    // Accepts either a text body or a parsed JSON body — the test fetch
-    // stub only implements .json(), a real fetch has both.
-    function getJSON(rel) {
-      try {
-        if (window.JM && typeof window.JM.getAssetText === 'function') {
-          var t = window.JM.getAssetText(rel);
-          if (t) { try { return Promise.resolve(JSON.parse(t)); } catch (e) { return Promise.resolve(null); } }
-        }
-      } catch (e) { /* fall through to fetch */ }
-      return fetch(rel).then(function (r) {
-        if (!r.ok) throw new Error('no data');
-        if (typeof r.json === 'function') return r.json();
-        if (typeof r.text === 'function') return r.text().then(function (txt) { return JSON.parse(txt); });
-        throw new Error('no data');
-      }).catch(function () { return null; });
-    }
-    return Promise.all([getJSON('data/music.json'), getJSON('data/women.json')])
-      .then(function (docs) {
-        var changed = false;
-        docs.forEach(function (d) {
-          if (!d) return;
-          (d.artists || []).forEach(function (a) {
-            if (a && a.id && a.g && !App._artistStyle[a.id]) { App._artistStyle[a.id] = a.g; changed = true; }
-          });
-        });
-        if (changed && App.route === 'home') App.render();
-        return App._artistStyle;
-      });
-  };
 
   /* ---------- helpers ---------- */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -958,7 +886,10 @@
     d.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:flex-end;justify-content:center';
     d.innerHTML = '<div style="background:var(--card2);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:75%;overflow-y:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom))">' + html +
       '<button class="btn ghost block" data-action="close-sheet">Close</button></div>';
-    d.addEventListener('click', function (e) { if (e.target === d) hideSheet(); });
+    // jm-v189: same as showCentered — ignore backdrop taps for a
+    // moment after opening so the opening tap can't close it again.
+    var openedAt = Date.now();
+    d.addEventListener('click', function (e) { if (e.target === d && Date.now() - openedAt > 500) hideSheet(); });
     document.getElementById('app').appendChild(d);
   }
   function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
@@ -974,7 +905,11 @@
     d.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:center;justify-content:center;padding:20px';
     d.innerHTML = '<div style="background:var(--card2);border-radius:22px;width:100%;max-width:560px;max-height:75%;overflow-y:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom))">' + html +
       '<button class="btn ghost block" data-action="close-sheet">Close</button></div>';
-    d.addEventListener('click', function (e) { if (e.target === d) hideSheet(); });
+    // jm-v189: ignore backdrop taps for a moment after opening — on
+    // a phone the tap that opened the box can land on the backdrop
+    // underneath it and close it again right away (a blink).
+    var openedAt = Date.now();
+    d.addEventListener('click', function (e) { if (e.target === d && Date.now() - openedAt > 500) hideSheet(); });
     document.getElementById('app').appendChild(d);
   }
 
@@ -1362,7 +1297,6 @@
       toast(smin === 0 ? 'Sleep timer off' : (smin === -1 ? 'Sleep timer: end of current song' : 'Sleep timer: ' + smin + ' min'));
       return;
     }
-    if (action === 'home-cat') { App.homeCat = d.cat || 'All'; App.render(); return; }
     if (action === 'dismiss-update') { App._updateDismissed = true; App.render(); return; }
     if (action === 'play-all') {
       // v1.24 (Task N): Play All on a vertical list — plays App._lastList
@@ -1789,24 +1723,6 @@
     return h + '</div>';
   }
 
-  // One category's singers, Tab-style: name + count, then a grid of
-  // circular artist cards. The mood genres stay one tap away (list/genres).
-  function homeCatHTML() {
-    var cat = App.homeCat;
-    var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'))
-      .filter(function (a) { return App.artistStyle(a) === cat; });
-    var h = '<div class="sec-head" style="margin-top:6px"><h2>' + esc(catLabel(cat)) + '</h2><span style="color:var(--muted);font-size:14px">' + artists.length + ' singers</span></div>';
-    if (!artists.length) {
-      h += '<div class="empty">No singers in ' + esc(catLabel(cat)) + ' right now.</div>';
-    } else {
-      h += '<div class="singers-grid">' + artists.map(function (a) {
-        return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
-      }).join('') + '</div>';
-    }
-    h += '<button class="setrow" data-nav="list/genres" style="margin-top:18px"><span class="ic">♪</span><span class="mid"><span class="t">Browse by mood — Bands, Chasidish, Chill…</span><span class="s">The mood genres live here too</span></span><span class="chev">' + chevSvg() + '</span></button>';
-    return h;
-  }
-
   // v1.24: Smart Mixes as LARGE image cards (Tab's web app): the first
   // song's art as the full background, "FOR YOU" badge top-left, gold
   // round play button top-right, title + subtitle overlaid at the bottom.
@@ -1847,18 +1763,33 @@
     }
     return 0;
   }
+  // The version shown in Settings (and used by the update check): the
+  // real installed version from the APK bridge (JM.getVersion returns
+  // the package versionName) when present, else the single
+  // JM_CONFIG.VERSION constant on web. Never a hardcoded literal in a
+  // template — the old hardcoded "1.24" in Settings went stale and the
+  // banner kept offering 1.29 to a phone already on 1.29.
+  App.appVersion = function () {
+    var v = '';
+    try { if (window.JM && typeof window.JM.getVersion === 'function') v = window.JM.getVersion(); } catch (e) {}
+    if (!v) v = (window.JM_CONFIG && window.JM_CONFIG.VERSION) || '';
+    return String(v || '');
+  };
+  // Settings label: "Jewish Music 1.35 (build 35)". The bridge gives
+  // only the versionName, so the build number comes from it — valid
+  // because the project rule is name number == code (1.35/code 35).
+  // A versionName that does not match that shape shows without a build.
+  App.appVersionLabel = function () {
+    var v = App.appVersion();
+    var m = /^(\d+)\.(\d+)$/.exec(v);
+    return 'Jewish Music ' + v + (m ? ' (build ' + m[2] + ')' : '');
+  };
   App.checkForUpdateBanner = function () {
     if (App._updateChecked) return;
     App._updateChecked = true;
     var hasBridge = (App.player && App.player.native) || (window.JM && typeof window.JM.checkForUpdate === 'function');
     if (!hasBridge) return; // no bridge, no banner — ever
-    // jm-v168: the current version must come from the APK itself
-    // (JM.getVersion, the real installed version). JM_CONFIG.VERSION
-    // was hardcoded at "1.24" and never updated, so the banner kept
-    // offering 1.29 to a phone already on 1.29.
-    var cur = '';
-    try { if (window.JM && typeof window.JM.getVersion === 'function') cur = window.JM.getVersion(); } catch (e) {}
-    if (!cur) cur = (window.JM_CONFIG && window.JM_CONFIG.VERSION) || '';
+    var cur = App.appVersion();
     function newer(v) {
       if (!v || cmpVersions(v, cur) <= 0) return;
       App._updateAvailable = true; App._updateVersion = String(v);
@@ -1914,9 +1845,6 @@
       genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div></div>';
-    // v1.24: a category chip filters the page to that category's singers
-    // (Tab's web app shows only the category grid then).
-    if (App.homeCat !== 'All') return h + homeCatHTML();
     // Stream G: Home changes with the time of day — the featured section
     // shifts by hour (morning upbeat, afternoon, evening wind-down,
     // night quiet). Off when the timeOfDayHome setting is off.
@@ -3418,7 +3346,7 @@
 
     // --- App & Updates (ours) ---
     var au = '';
-    au += row('Jewish Music 1.33 (build 33)',
+    au += row(App.appVersionLabel(),
       App.catalog.songs.length.toLocaleString() + ' songs • ' + App.catalog.artists.length + ' singers • ' + App.catalog.albums.length.toLocaleString() + ' albums', '');
     au += row('Check for updates &amp; refresh catalog', 'Check for a new app version and pull the newest songs from the server',
       '<button class="btn-outline" data-action="check-updates">Check now</button>');
@@ -4974,10 +4902,8 @@
         if (App.store.get('requireLogin') && !App.store.get('user')) { App.go('signin'); return; }
         if (App.route === 'home') App.render();
       });
-      // v1.24: recover the artists' original Tab categories for the Home
-      // filter chips, and silently check whether a newer version exists
-      // for the Home update banner (no bridge = no banner, ever).
-      App._loadArtistStyles();
+      // Silently check whether a newer version exists for the Home
+      // update banner (no bridge = no banner, ever).
       App.checkForUpdateBanner();
       if (!location.hash) location.hash = '#/home';
       App.render();
