@@ -4838,6 +4838,13 @@
             toast('Downloaded for offline');
             if (App.route === 'downloads') App.render();
           }
+          else if (ev.status === 'deleted') {
+            // v1.33: the file is gone (deleted, evicted by the 1 GB cap,
+            // or cleared) — drop it from the store so the Downloads list
+            // stops showing a song with no file behind it.
+            App.store.removeDownload(ev.videoId);
+            if (App.route === 'downloads') App.render();
+          }
         }
         // v1.16: new-song search results (see App.checkNewSongs).
         else if (ev.type === 'searchNewSongs') App.onNewSongsResult(ev);
