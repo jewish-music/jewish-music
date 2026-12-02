@@ -830,6 +830,25 @@
     });
   };
 
+  /* ---------- Notifications (jm-v182) ----------
+     The header bell opens a receive-only inbox. Rows live in the
+     public.notifications table (anyone can read; only a signed-in
+     user — in practice the admin, from the Banner tab — can post).
+     A failed fetch returns [] so the bell never breaks the app. */
+  Api.prototype.getNotifications = function () {
+    return this._req('GET', '/rest/v1/notifications?select=id,title,body,created_at&order=created_at.desc&limit=20').then(function (rows) {
+      if (!rows || rows.error || !Array.isArray(rows)) return [];
+      return rows;
+    });
+  };
+
+  Api.prototype.postNotification = function (title, body) {
+    return this._req('POST', '/rest/v1/notifications', { title: title, body: body }).then(function (r) {
+      if (r && r.error) return { error: r.error };
+      return { ok: true };
+    });
+  };
+
   // v1.21: fetch a video's title + channel from YouTube, server-side.
   // The Edge Function 'youtube' calls YouTube (a browser fetch is
   // blocked with a 403 on the Origin header). Used by Admin Add Song:
