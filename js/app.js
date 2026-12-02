@@ -446,7 +446,10 @@
   }
 
   /* ---------- navigation / back rule ---------- */
-  App.isHome = function () { return App.route === 'home'; };
+  // jm-v202: in the separate JM Admin app the Admin Panel IS the home
+  // screen, so swiping back there asks "Do you want to exit?" instead
+  // of leaving at once — same back rule as the main app's homepage.
+  App.isHome = function () { return App.route === 'home' || (window.JM_ADMIN_APP && App.route === 'admin'); };
   window.JMUI = { isHome: function () { return App.isHome(); } };
 
   App.go = function (hash) {
