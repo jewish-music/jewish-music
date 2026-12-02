@@ -664,8 +664,16 @@
     // Back restores the saved position; forward (and first load) starts at the top.
     // A re-render of the SAME screen (e.g. a Settings toggle) keeps the scroll
     // position instead of jumping back to the top.
-    if (App._navBack) restoreScroll(key);
-    else if (key === App._currentKey) restoreScroll(key);
+    // jm-v197: restore the scroll on the next task, not synchronously.
+    // Setting scrollTop right after innerHTML forces the browser to lay
+    // out every skipped (content-visibility) section at once to work out
+    // where to scroll — that is the ~1 second freeze when going back.
+    // A setTimeout(0) lets the browser batch that layout work with the
+    // paint instead of blocking, and the first frame the user sees is
+    // already at the right place. (setTimeout, not rAF — jsdom never
+    // fires rAF, so the scroll-restore test would fail.)
+    if (App._navBack) setTimeout(function () { restoreScroll(key); }, 0);
+    else if (key === App._currentKey) setTimeout(function () { restoreScroll(key); }, 0);
     else main.scrollTop = 0;
     App._navBack = false;
     App._currentKey = key;
