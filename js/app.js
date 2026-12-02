@@ -158,6 +158,8 @@
   // constructs the store.
   window.addEventListener('jm-save-failed', function () { toast("Couldn't save — storage full"); });
   window.addEventListener('jm-store-corrupt', function () { toast("Your saved data couldn't be read"); });
+  // v1.35 (#16): a play was recorded — sync the history (debounced).
+  window.addEventListener('jm-history', function () { if (App.syncSoon) App.syncSoon(); });
   // v1.32: keep the native session copy in sync (see store.js). The
   // sign-in lives in WebView localStorage, which is per-origin, and
   // the app runs on file:// and https://, so an update looked like a
@@ -309,10 +311,35 @@
     var locks = (u && u.locks) || {};
     var al = { videos: !!locks.videos, womenVoices: !!locks.womenVoices, downloads: !!locks.downloads };
     App.store.set('adminLocks', al);
-    if (al.videos) App.store.set('blockVideos', true);
-    if (al.womenVoices) App.store.set('voiceFilter', 'hide-women');
+    // #17: forcing the filters used to DESTROY the user's own settings
+    // (blockVideos/voiceFilter overwritten, never restored on sign-out).
+    // Save the pre-lock values first, and restore them when the lock is
+    // lifted (here) or on sign-out (restorePreLockSettings).
+    if (al.videos) {
+      if (App.store.get('preLockBlockVideos') == null) App.store.set('preLockBlockVideos', App.store.get('blockVideos'));
+      App.store.set('blockVideos', true);
+    } else if (App.store.get('preLockBlockVideos') != null) {
+      App.store.set('blockVideos', App.store.get('preLockBlockVideos'));
+      App.store.set('preLockBlockVideos', null);
+    }
+    if (al.womenVoices) {
+      if (App.store.get('preLockVoiceFilter') == null) App.store.set('preLockVoiceFilter', App.store.get('voiceFilter'));
+      App.store.set('voiceFilter', 'hide-women');
+    } else if (App.store.get('preLockVoiceFilter') != null) {
+      App.store.set('voiceFilter', App.store.get('preLockVoiceFilter'));
+      App.store.set('preLockVoiceFilter', null);
+    }
     if (App.player) App.player._pushSettings();
     if (al.videos) App.homeTab = 'music';
+  };
+  // #17: give the user's own filter settings back when they sign out —
+  // the forced values are the admin's, not theirs.
+  App.restorePreLockSettings = function () {
+    var pb = App.store.get('preLockBlockVideos');
+    if (pb != null) { App.store.set('blockVideos', pb); App.store.set('preLockBlockVideos', null); }
+    var pv = App.store.get('preLockVoiceFilter');
+    if (pv != null) { App.store.set('voiceFilter', pv); App.store.set('preLockVoiceFilter', null); }
+    if (App.player) App.player._pushSettings();
   };
   App.toast = toast; App.esc = esc; App.fmtDur = fmtDur;
 
@@ -324,9 +351,14 @@
     if (document.body) document.body.className = 'theme-' + th;
   }
   App.applyTheme = applyTheme;
+  // #13: stamp the time whenever a synced setting changes, so the merge
+  // can tell a newer local copy from a stale server one.
+  App.stampSettings = function () {
+    if (App.store) App.store.set('settingsUpdatedAt', Date.now());
+  };
   App.setTheme = function (th) {
     if (['gold', 'oled', 'midnight'].indexOf(th) === -1) th = 'gold';
-    if (App.store) App.store.set('theme', th);
+    if (App.store) { App.store.set('theme', th); App.stampSettings(); }
     applyTheme(th);
     App.syncSoon();
     if (App.route === 'settings') App.render();
@@ -1000,7 +1032,7 @@
     if (action === 'close-sheet') { hideSheet(); return; }
     if (action === 'fav') {
       var on = App.store.toggleFav(d.song);
-      toast(on ? 'Added to Favorites' : 'Removed from Favorites'); hideSheet(); App.render(); return;
+      toast(on ? 'Added to Favorites' : 'Removed from Favorites'); hideSheet(); App.syncSoon(); App.render(); return;
     }
     if (action === 'share') {
       // Stream F (22): a Jewish Music link — opens the web app on this
@@ -1175,10 +1207,13 @@
       var name = ($('#new-pl-name') || {}).value || '';
       if (!name.trim()) { toast('Give the playlist a name'); return; }
       App.store.createPlaylist(name.trim());
-      toast('Playlist created'); App.render(); return;
+      toast('Playlist created'); App.syncSoon(); App.render(); return;
     }
     if (action === 'delete-playlist') {
-      App.store.deletePlaylist(d.pl); toast('Playlist deleted'); App.render(); return;
+      // #25: one tap used to permanently delete a whole playlist — the
+      // red button sits at the bottom of every playlist page. Confirm.
+      if (!window.confirm('Delete this playlist?')) return;
+      App.store.deletePlaylist(d.pl); toast('Playlist deleted'); App.syncSoon(); App.render(); return;
     }
     if (action === 'export-playlists') {
       // v1.16: in the APK a blob-URL download does nothing (the WebView
@@ -1553,6 +1588,7 @@
       App.api.signout();
       App.store.set('user', null);
       saveNativeSession(null);
+      App.restorePreLockSettings();
       App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
       App.go('signin');
       return;
@@ -3263,6 +3299,7 @@
         var bands = App.store.get('eqBands'); bands[i] = parseInt(el.value, 10);
         App.store.set('eqBands', bands);
         App.store.set('eqPreset', 'Custom');
+        App.stampSettings(); App.syncSoon();
         var db = $('#eq-db-' + i); if (db) db.textContent = el.value + ' dB';
         // v1.16: the slider is in dB (-12..12) but the native bridge
         // takes millibels — the old code sent the raw dB value, so a
@@ -3587,7 +3624,12 @@
       App.play(asongs[0]);
       return;
     }
-    if (a === 'remove-from-playlist') { App.store.removeFromPlaylist(d.pl, d.song); App.render(); return; }
+    if (a === 'remove-from-playlist') {
+      // #25: the row sits directly under every song row, where a mis-tap
+      // lands — confirm, like deleting a whole playlist.
+      if (!window.confirm('Remove this song from the playlist?')) return;
+      App.store.removeFromPlaylist(d.pl, d.song); App.syncSoon(); App.render(); return;
+    }
     // Stream G: take one listen out of your taste / put it back.
     if (a === 'remove-from-taste') {
       var ex = App.store.get('excludedFromTaste') || {};
@@ -3712,6 +3754,7 @@
       var presets = { 'Flat': [0, 0, 0, 0, 0], 'Bass Boost': [6, 3, 0, 0, 1], 'Vocal': [-2, 0, 3, 4, 2], 'Warm': [3, 2, 0, -1, -2], 'Concert': [2, 0, -1, 2, 4] };
       App.store.set('eqPreset', d.p);
       App.store.set('eqBands', presets[d.p] || [0, 0, 0, 0, 0]);
+      App.stampSettings(); App.syncSoon();
       App.player._call('setEqPreset', [d.p]);
       App.render(); return;
     }
@@ -3722,6 +3765,7 @@
       saveNativeSession(null);
       // v1.16: signing out clears the admin's locks for this account —
       // the device goes back to its owner's own settings.
+      App.restorePreLockSettings();
       App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
       toast('Signed out'); App.render(); return;
     }
@@ -4237,6 +4281,7 @@
 
   function applyVoiceFilterToggle(checked) {
     App.store.set('voiceFilter', checked ? 'all' : 'hide-women');
+    App.stampSettings();
     App.player._pushSettings();
     toast(checked ? 'Women’s voices shown' : 'Women’s voices hidden');
     App.render();
@@ -4260,6 +4305,7 @@
   }
   function applySetting(key, checked) {
     App.store.set(key, checked);
+    if (key === 'blockVideos') App.stampSettings();
     // Stream C: autoplay and autoQueue are the same switch in two keys —
     // autoQueue is what the native player reads, autoplay is what the
     // web/PC player reads. Keep them in sync whichever one was tapped
@@ -4300,35 +4346,70 @@
   // v1.24 (Task H): union-merge on sign-in sync, ported from Tab's
   // mergeSyncData — instead of the old wholesale overwrite (which wiped
   // local favorites/playlists that were not on the server yet):
-  //   favorites = UNION of local + server (object map, keys merged)
-  //   playlists = MERGED BY ID (server wins per id, local-only kept)
-  //   history   = UNION by videoId, newest first, capped at 300
+  //   favorites = UNION of local + server (object map, keys merged),
+  //     minus anything in the favoritesRemoved tombstones (#14)
+  //   playlists = MERGED BY ID, songs unioned within an id (#6: server
+  //     order first, then local-only songs — local additions survive)
+  //   history   = UNION by videoId, newest entry wins, capped at 500 (#12)
   //   queue     = UNION by videoId, server order first, capped at 200
-  //   settings  = server values fill in where present (incl. theme)
+  //   settings  = applied only when the server copy is newer (#13)
+  //   taste/hidden/downloads/prefs = union-merged (#11)
   App.mergeSyncData = function (sd) {
     if (!sd || typeof sd !== 'object') return;
     var st = App.store;
+    // #14: unfavorite tombstones — union the removed sets first, then
+    // merge favorites and delete anything tombstoned, so a song
+    // unfavorited on one device does not resurrect on the next sync.
+    if (sd.favoritesRemoved && typeof sd.favoritesRemoved === 'object') {
+      var removed = st.get('favoritesRemoved') || {};
+      Object.keys(sd.favoritesRemoved).forEach(function (k) { removed[k] = true; });
+      st.set('favoritesRemoved', removed);
+    }
     if (sd.favorites && typeof sd.favorites === 'object') {
       var favs = st.get('favorites') || {};
-      Object.keys(sd.favorites).forEach(function (k) { favs[k] = true; });
+      var rem = st.get('favoritesRemoved') || {};
+      Object.keys(sd.favorites).forEach(function (k) { if (!rem[k]) favs[k] = true; });
+      Object.keys(rem).forEach(function (k) { delete favs[k]; });
       st.set('favorites', favs);
     }
     if (Array.isArray(sd.playlists)) {
       var byId = {};
       (st.get('playlists') || []).forEach(function (p) { if (p && p.id) byId[p.id] = p; });
-      sd.playlists.forEach(function (p) { if (p && p.id) byId[p.id] = p; });
+      sd.playlists.forEach(function (sp) {
+        if (!sp || !sp.id) return;
+        var lp = byId[sp.id];
+        if (lp && Array.isArray(lp.songs) && Array.isArray(sp.songs)) {
+          // Same playlist on both sides: union the SONGS (server order
+          // first, then local-only songs) instead of replacing the whole
+          // playlist with the server copy.
+          var seen = {}, songs = [];
+          sp.songs.concat(lp.songs).forEach(function (id) {
+            var vid = (id && id.videoId) || id;
+            if (!vid || seen[vid]) return;
+            seen[vid] = true; songs.push(vid);
+          });
+          byId[sp.id] = { id: sp.id, name: sp.name || lp.name, songs: songs, created: sp.created || lp.created };
+        } else {
+          byId[sp.id] = sp;
+        }
+      });
       st.set('playlists', Object.keys(byId).map(function (k) { return byId[k]; }));
     }
     if (Array.isArray(sd.history)) {
-      var seen = {}, merged = [];
+      // #12: cap 500 (matches recordPlay) and keep the NEWEST entry per
+      // videoId — the old code kept the server's entry even when the
+      // local one was newer, and truncated 500 plays down to 300.
+      var hById = {};
       sd.history.concat(st.get('history') || []).forEach(function (h) {
         var id = (h && h.videoId) || h;
-        if (!id || seen[id]) return;
-        seen[id] = true;
-        merged.push(typeof h === 'string' ? { videoId: h, at: 0, finished: false } : h);
+        if (!id) return;
+        var e = typeof h === 'string' ? { videoId: h, at: 0, finished: false } : h;
+        var prev = hById[id];
+        if (!prev || (e.at || 0) > (prev.at || 0)) hById[id] = e;
       });
+      var merged = Object.keys(hById).map(function (k) { return hById[k]; });
       merged.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-      st.set('history', merged.slice(0, 300));
+      st.set('history', merged.slice(0, 500));
     }
     // Stream H: the Up Next queue (store key `queue`, owned by Stream C)
     // merges like history — UNION by videoId. Server order first (the
@@ -4346,12 +4427,52 @@
       });
       st.set('queue', qMerged.slice(0, 200));
     }
+    // #11: the rest of the library — taste data, hidden lists, downloads
+    // and the other preferences. Maps union (server keys first, local
+    // keys win on a conflict); recent searches union, newest first.
+    function mergeMap(key) {
+      if (sd[key] && typeof sd[key] === 'object' && !Array.isArray(sd[key])) {
+        var m = {};
+        Object.keys(sd[key]).forEach(function (k) { m[k] = sd[key][k]; });
+        var local = st.get(key) || {};
+        Object.keys(local).forEach(function (k) { m[k] = local[k]; });
+        st.set(key, m);
+      }
+    }
+    ['songRatings', 'tasteBans', 'excludedFromTaste', 'hiddenSongs', 'hiddenArtists', 'downloads', 'songFlags'].forEach(mergeMap);
+    if (Array.isArray(sd.recentSearches)) {
+      var rSeen = {}, rMerged = [];
+      sd.recentSearches.concat(st.get('recentSearches') || []).forEach(function (q) {
+        if (!q || rSeen[q]) return;
+        rSeen[q] = true; rMerged.push(q);
+      });
+      st.set('recentSearches', rMerged.slice(0, 8));
+    }
+    // Scalars: adopt the server value when present. The PIN is the
+    // exception — only adopt it when this device has none, so a server
+    // PIN can never lock the user out of their own device.
+    if (typeof sd.pin === 'string' && sd.pin && !st.get('pin')) st.set('pin', sd.pin);
+    if (typeof sd.privateSession === 'boolean') st.set('privateSession', sd.privateSession);
+    if (typeof sd.listSort === 'string' && sd.listSort) st.set('listSort', sd.listSort);
+    if (typeof sd.listLayout === 'string' && sd.listLayout) st.set('listLayout', sd.listLayout);
+    if (typeof sd.playbackSpeed === 'number' && isFinite(sd.playbackSpeed)) st.set('playbackSpeed', sd.playbackSpeed);
+    if (Array.isArray(sd.eqBands) && sd.eqBands.length === 5) st.set('eqBands', sd.eqBands);
     if (sd.settings && typeof sd.settings === 'object') {
+      // #13: server settings only win when the server copy is NEWER.
+      // A local change stamps settingsUpdatedAt; without the gate, a
+      // stale server doc overwrote newer local choices on every merge.
+      // A local timestamp of 0 means this device never changed a synced
+      // setting, so the server values are adopted (fresh-device restore).
       var sv = sd.settings;
-      if (sv.voiceFilter) st.set('voiceFilter', sv.voiceFilter);
-      if (typeof sv.blockVideos === 'boolean') st.set('blockVideos', sv.blockVideos);
-      if (sv.eqPreset) st.set('eqPreset', sv.eqPreset);
-      if (sv.theme) App.setTheme(sv.theme);
+      var serverTs = sv.settingsUpdatedAt || 0;
+      var localTs = st.get('settingsUpdatedAt') || 0;
+      if (serverTs > localTs || localTs === 0) {
+        if (sv.voiceFilter) st.set('voiceFilter', sv.voiceFilter);
+        if (typeof sv.blockVideos === 'boolean') st.set('blockVideos', sv.blockVideos);
+        if (sv.eqPreset) st.set('eqPreset', sv.eqPreset);
+        if (sv.theme) App.setTheme(sv.theme);
+        if (serverTs) st.set('settingsUpdatedAt', serverTs);
+      }
     }
     st.save();
     if (App.player) App.player._pushSettings();
@@ -4419,12 +4540,18 @@
   App._syncPushNow = function () {
     if (!App.api.connected() || !App.store.get('user') || !App._bootSyncDone) return;
     App.api.syncPush().then(function (r) {
-      if (r && r.error) return App._syncPushFailed();
+      if (r && r.error) return App._syncPushFailed(r.error);
+      // #9: the push went through but history/queue had to be trimmed to
+      // fit the 512 KB cap — say so instead of silently dropping them.
+      if (r && r.dropped) toast('Synced — some ' + r.dropped + ' was not uploaded');
       App._syncDirty = false; App._syncRetries = 0;
     }).catch(function () { App._syncPushFailed(); });
   };
-  App._syncPushFailed = function () {
+  App._syncPushFailed = function (err) {
     App._syncDirty = true;
+    // #9: a library too large to upload will fail again on retry — say
+    // so once instead of promising a retry that cannot succeed.
+    if (err === 'Sync library too large to upload') { toast(err); return; }
     // One retry with backoff; after that the dirty flag keeps the change
     // until the next push attempt (a new change or a manual Sync).
     if ((App._syncRetries || 0) < 1) {
@@ -4683,7 +4810,8 @@
       var ld = document.getElementById('loading');
       if (ld) ld.style.display = 'none';
     }).catch(function (err) {
-      var msg = '<div class="empty">Could not load the music catalog.<br>Check the connection and reopen the app.<br><span style="font-size:13px">' + esc(String(err && err.message || err)) + '</span></div>';
+      // #24: a Retry button — the old screen only said "reopen the app".
+      var msg = '<div class="empty">Could not load the music catalog.<br>Check the connection and try again.<br><span style="font-size:13px">' + esc(String(err && err.message || err)) + '</span><br><br><button class="btn" onclick="location.reload()">Retry</button></div>';
       var l = document.getElementById('loading');
       if (l) l.innerHTML = msg; else document.getElementById('screen').innerHTML = msg;
     });
