@@ -2051,20 +2051,23 @@
       }
       html = list.length ? playAllBtn('▶ Play All') + listToolsHTML() + (kind === 'latest' ? '<div id="latest-list">' + latestListHTML() + '</div>' : songListHTML(list, list, { showFav: true })) : '<div class="empty">No songs here yet.</div>';
     } else if (kind === 'singers') {
-      title = 'Singers';
+      // jm-v198: the three small buttons sit BESIDE the "Singers" title
+      // (his screenshot — the arrow pointed up at the title row), not
+      // below the search bar. The generic h2 is skipped for singers
+      // (title = '') and the title row is built here.
+      title = '';
       // v1.18: search box + grid/list toggle. Results live in their own
       // div so typing / switching layout doesn't re-render the whole page.
       var lay = App.singersLayout || 'grid';
       // v1.22: type="text" (not "search") — same double-x fix as the main search.
-      // jm-v195: the two big Grid/List boxes are gone — the same three
-      // small buttons as list pages (Sort / Select / List) sit here.
-      html = '<div class="searchbar">🔍<input id="singers-input" type="text" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
-        '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
-        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">' +
+      html = '<div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 14px"><h2 style="font-size:22px;margin:0">Singers</h2>' +
+        '<div style="display:flex;gap:8px">' +
         '<button class="btn-outline" data-action="singers-sort" style="padding:6px 12px;font-size:12px">⇅ ' + (App._singersSort === 'za' ? 'Z–A' : 'A–Z') + '</button>' +
         '<button class="btn-outline" data-action="toggle-singer-select" style="padding:6px 12px;font-size:12px">' + (App._singerSelectMode ? '✕ Done' : '✓ Select') + '</button>' +
         '<button class="btn-outline" data-action="toggle-singers-layout" style="padding:6px 12px;font-size:12px">' + (lay === 'grid' ? '☰ List' : '⊞ Grid') + '</button>' +
-        '</div>' +
+        '</div></div>' +
+        '<div class="searchbar">🔍<input id="singers-input" type="text" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
+        '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
         '<div id="singers-results">' + singersResultsHTML() + '</div>';
     } else if (kind === 'albums') {
       title = 'Albums';
