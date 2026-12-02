@@ -944,6 +944,21 @@
     document.getElementById('app').appendChild(d);
   }
   function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
+  /* ---------- Centered modal (jm-v183) ----------
+     Same as a sheet but the card sits in the MIDDLE of the screen
+     (rounded on all corners), not docked to the bottom. The
+     notifications inbox uses this — he wants it in the middle.
+     Reuses #sheet so Close / backdrop-tap / hideSheet() all work. */
+  function showCentered(html) {
+    hideSheet();
+    var d = document.createElement('div');
+    d.id = 'sheet';
+    d.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:center;justify-content:center;padding:20px';
+    d.innerHTML = '<div style="background:var(--card2);border-radius:22px;width:100%;max-width:560px;max-height:75%;overflow-y:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom))">' + html +
+      '<button class="btn ghost block" data-action="close-sheet">Close</button></div>';
+    d.addEventListener('click', function (e) { if (e.target === d) hideSheet(); });
+    document.getElementById('app').appendChild(d);
+  }
 
   /* ---------- Notifications inbox (jm-v182) ----------
      Bell in the header. Receive-only: it lists the announcements
@@ -959,7 +974,7 @@
   }
   function openNotifications() {
     var seen = App.store.get('notifSeenAt') || 0;
-    showSheet('<h2 style="margin:2px 0 12px">Notifications</h2><div id="notif-list"><div style="color:var(--muted);padding:8px 0">Loading…</div></div>');
+    showCentered('<h2 style="margin:2px 0 12px">Notifications</h2><div id="notif-list"><div style="color:var(--muted);padding:8px 0">Loading…</div></div>');
     App.api.getNotifications().then(function (rows) {
       var list = document.getElementById('notif-list');
       if (!list) return;
