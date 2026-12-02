@@ -18,6 +18,7 @@
   ],
   "name": "Jewish Music",
   "short_name": "Jewish Music",
-  "start_url": "index.html",
+  "start_url": "/jewish-music/",
+  "scope": "/jewish-music/",
   "theme_color": "#171210"
 }
