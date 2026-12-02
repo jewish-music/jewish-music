@@ -667,7 +667,7 @@
     var acctSub = $('#drawer-acct-sub');
     if (acctSub) {
       var du = App.store.get('user');
-      acctSub.textContent = du ? ('Logged in' + (du.isAdmin ? ' • Admin' : '')) : 'Not signed in';
+      acctSub.textContent = du ? 'Logged in' : 'Not signed in';
       acctSub.classList.toggle('in', !!du);
     }
     var main = $('#screen');
@@ -3268,13 +3268,19 @@
     var h = '';
 
     // --- Account & Cloud Sync (Tab) + Change password (ours, kept) ---
+    // jm-v185: the signed-in account is stacked, not squeezed into one
+    // row — name + "Signed in" on top, the three buttons on their own
+    // line below, so nothing wraps or crowds. No "Admin" label anywhere
+    // here (his call: it still said Admin).
     var acct;
     if (u) {
-      acct = row(esc(u.username), 'Signed in' + (u.isAdmin ? ' • Admin' : ''),
-        '<span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' +
+      acct = '<div class="setting-row" style="flex-direction:column;align-items:stretch;gap:12px">' +
+        '<div><div class="setting-label" style="font-size:16px">' + esc(u.username) + '</div>' +
+        '<div class="setting-desc">Signed in</div></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn-outline" data-action="sync-now">Sync now</button>' +
         '<button class="btn-outline" data-action="switch-account">Switch</button>' +
-        '<button class="btn-outline" data-action="signout">Sign out</button></span>');
+        '<button class="btn-outline" data-action="signout">Sign out</button></div></div>';
       acct += row('Change password', 'Set a new password for this account',
         '<button class="btn-outline" data-action="changepw-show">Change</button>');
       if (App._showChangePw) {
