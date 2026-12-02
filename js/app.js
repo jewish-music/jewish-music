@@ -990,7 +990,10 @@
   function openNotifications() {
     var seen = App.store.get('notifSeenAt') || 0;
     showCentered('<h2 style="margin:2px 0 12px">Notifications</h2><div id="notif-list"><div style="color:var(--muted);padding:8px 0">Loading…</div></div>');
-    App.api.getNotifications().then(function (rows) {
+    // jm-v187: the inbox must never stick on "Loading…". If the
+    // notifications API is missing (stale api.js) or the request
+    // fails, fall back to the home banner / welcome message instead.
+    function renderNotifs(rows) {
       var list = document.getElementById('notif-list');
       if (!list) return;
       var items = (rows || []).slice();
@@ -1007,10 +1010,18 @@
       }).join('');
       App.store.set('notifSeenAt', Date.now());
       refreshNotifDot(0);
-    }).catch(function () {
-      var list = document.getElementById('notif-list');
-      if (list) list.innerHTML = '<div style="color:var(--muted);padding:8px 0">Could not load notifications — check your connection and try again.</div>';
-    });
+    }
+    var done = false;
+    function finish(rows) { if (!done) { done = true; renderNotifs(rows); } }
+    // If anything goes wrong (or it takes too long), show the fallback.
+    setTimeout(function () { finish(null); }, 4000);
+    try {
+      if (App.api && typeof App.api.getNotifications === 'function') {
+        App.api.getNotifications().then(function (rows) { finish(rows); }).catch(function () { finish(null); });
+      } else {
+        finish(null);
+      }
+    } catch (e) { finish(null); }
   }
   function refreshNotifDot(unreadCount) {
     var dot = document.getElementById('notif-dot');
