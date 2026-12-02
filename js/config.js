@@ -11,6 +11,10 @@ window.JM_CONFIG = {
   BACKEND_URL: "https://ayrzhnrdqlngbcdcyquy.supabase.co",               // <-- Supabase project URL, e.g. "https://abcdefgh.supabase.co"
   SUPABASE_ANON_KEY: "sb_publishable_I66vAtp9YdKtk0GFGTOwvg_2ekQxYes",        // <-- Supabase anon (publishable) key for the same project
   APP_NAME: "Jewish Music",
-  VERSION: "1.33",
+  // VERSION is the single version constant for the WEB app (the APK uses
+  // the bridge's getVersion instead). It is what Settings shows and what
+  // the update check falls back to — keep it equal to version.json's
+  // versionName at release time, or Settings goes stale again.
+  VERSION: "1.35",
   LRC_API: "https://lrclib.net/api/get"
 };
