@@ -6,7 +6,7 @@
    => single. Otherwise the song belongs to that album. */
 (function () {
   'use strict';
-  var DATA_PATHS = ['data/', '../data/', '/data/'];
+  var DATA_PATHS = ['data/', '../data/', '/data/', 'https://jewish-music.github.io/jewish-music/data/'];
 
   function fetchJSON(rel) {
     // In the Android app, read bundled data through the native bridge first:
