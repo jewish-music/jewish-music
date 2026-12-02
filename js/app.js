@@ -805,7 +805,10 @@
       e.preventDefault();
       hideSheet(); hideDrawer(); // v1.18: a drawer item must not stay open over the next screen
       var nav = t.dataset.nav.replace(/^#\/?/, '');
-      if (nav === 'account') { App.go(App.store.get('user') ? 'settings' : 'signin'); return; }
+      // jm-v188: tapping the drawer account does NOT open Settings —
+      // when signed in it just says who is signed in; only when not
+      // signed in does it open Sign In.
+      if (nav === 'account') { var au = App.store.get('user'); if (au) toast('Signed in as ' + au.username); else App.go('signin'); return; }
       App.go(nav); return;
     }
     if (t.dataset.play) {
