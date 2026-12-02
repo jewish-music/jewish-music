@@ -1834,14 +1834,16 @@
     var h = '';
     if (banner) h += '<div class="banner"><b>Announcement</b>' + esc(banner) + '</div>';
     h += updateBannerHTML();
-    h += homeTopHTML();
-    // Genres section — ONE list, the same 9 genres as the Genres page
-    // (after the arrow), and the same behaviour: tapping one opens that
-    // genre's page. No separate style chips, no duplicates, no music
-    // note. 'Hasidic' is shown as 'Chasidish'. Order is GENRE_ORDER.
+    // jm-v191: the header AND the genre tab row stay at the top while
+    // the rest scrolls (his 2026-12-02 video: the tab row was
+    // half-clipped under the header). One sticky block with a solid
+    // background, so content scrolling under it disappears cleanly
+    // instead of showing half-cut. The Genres heading is dropped —
+    // the chips are the tabs, each one opens its genre. Order is
+    // GENRE_ORDER; 'Hasidic' is shown as 'Chasidish'.
     var genreChips = GENRE_ORDER.slice();
-    h += '<div class="sec">' + secHead('Genres', 'list/genres') +
-      '<div class="catchips">' +
+    h += '<div class="home-sticky">' + homeTopHTML() +
+      '<div class="catchips home-catchips">' +
       genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div></div>';
