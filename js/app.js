@@ -1762,7 +1762,10 @@
       '<div class="home-head">' +
       // v1.24: OUR app icon — the black-and-gold JM headphones icon (his
       // pick from 2026-11-25), not Tab's gold music-note-in-circle logo.
-      '<img class="home-logo" src="icons/icon-512.png" alt="Jewish Music">' +
+      // jm-v199: width/height on the tag itself, so the 512px icon can
+      // never blow up to full size if the CSS is stale or fails to load
+      // (that is the giant logo in his screenshot).
+      '<img class="home-logo" src="icons/icon-512.png" width="40" height="40" alt="Jewish Music">' +
       '<span class="home-title">Jewish Music</span>' +
       '<button class="home-icbtn" data-action="open-notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="notif-dot" id="notif-dot" style="display:none"></span></button>' +
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
