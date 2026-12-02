@@ -881,6 +881,18 @@
     document.getElementById('app').appendChild(d);
   }
   function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
+  // Move the gold "on" highlight to the picked option inside the open
+  // sheet. renderNowPlaying() rebuilds the Now Playing screen, not the
+  // sheet, so without this the highlight stayed stuck on the old option
+  // (quality, speed, sleep timer all had it) even though the pick itself
+  // had already taken effect.
+  function markSheetOption(action, attr, value) {
+    var sh = document.getElementById('sheet');
+    if (!sh) return;
+    sh.querySelectorAll('[data-action="' + action + '"]').forEach(function (b) {
+      b.classList.toggle('on', String(b.getAttribute(attr)) === String(value));
+    });
+  }
   // Sleep timer sheet — shared by the Now Playing moon button and the
   // Settings-search result (Sleep Timer is not a Settings row).
   function openSleepMenu() {
@@ -1184,7 +1196,7 @@
     if (action === 'sleep') {
       var smin = parseInt(d.min, 10);
       if (isNaN(smin)) smin = 0;
-      App.player.setSleepTimer(smin); App.renderNowPlaying();
+      App.player.setSleepTimer(smin); markSheetOption('sleep', 'data-min', smin); App.renderNowPlaying();
       toast(smin === 0 ? 'Sleep timer off' : (smin === -1 ? 'Sleep timer: end of current song' : 'Sleep timer: ' + smin + ' min'));
       return;
     }
@@ -1315,8 +1327,8 @@
       toast('Added to Up Next: ' + sRec.title);
       App.render(); return;
     }
-    if (action === 'quality') { App.player.setVideoQuality(d.q); App.renderNowPlaying(); toast('Quality: ' + d.q); return; }
-    if (action === 'speed') { App.player.setSpeed(parseFloat(d.v)); App.renderNowPlaying(); toast('Speed: ' + d.v + '×'); return; }
+    if (action === 'quality') { App.player.setVideoQuality(d.q); markSheetOption('quality', 'data-q', d.q); var qb = document.querySelector('.qbadge'); if (qb) qb.textContent = '⚙ ' + d.q; App.renderNowPlaying(); toast('Quality: ' + d.q); return; }
+    if (action === 'speed') { App.player.setSpeed(parseFloat(d.v)); markSheetOption('speed', 'data-v', d.v); App.renderNowPlaying(); toast('Speed: ' + d.v + '×'); return; }
     // jm-v169: Shuffle and Repeat are simple toggles — tap once to turn
     // on, tap again to turn off. The old code called renderNowPlaying()
     // (no full rebuild), so the button's gold "on" look never changed
