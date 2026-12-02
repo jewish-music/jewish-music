@@ -1903,25 +1903,28 @@
       genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div></div>';
-    // Stream G: Home changes with the time of day — the featured section
-    // shifts by hour (morning upbeat, afternoon, evening wind-down,
-    // night quiet). Off when the timeOfDayHome setting is off.
+    // jm-v201: the greeting and Smart Mixes are ONE section now (his call:
+    // two sections made Home slower to load — one section, one render).
+    // The heading carries the time-of-day greeting, and the mixes that
+    // fit the time of day come first: upbeat in the morning, calm in the
+    // evening, quiet at night. Off when the timeOfDayHome setting is off.
+    var hr = new Date().getHours();
+    var tod = hr >= 5 && hr < 12 ? { label: 'Good morning', first: ['mood-workout', 'mood-party', 'mood-commute'] }
+      : hr >= 12 && hr < 17 ? { label: 'Good afternoon', first: ['mood-commute', 'mood-party', 'mood-workout'] }
+      : hr >= 17 && hr < 21 ? { label: 'Good evening', first: ['mood-relax', 'mood-focus'] }
+      : { label: 'Late night', first: ['mood-sleep', 'mood-relax'] };
+    var mixesTitle = 'Smart Mixes For You', mixesOrdered = mixes;
     if (st.get('timeOfDayHome') !== false) {
-      var hr = new Date().getHours();
-      var tod = hr >= 5 && hr < 12 ? { label: 'Good morning', sub: 'Start the day upbeat', genre: 'Chasidish' }
-        : hr >= 12 && hr < 17 ? { label: 'Good afternoon', sub: 'Something for the afternoon', genre: 'English' }
-        : hr >= 17 && hr < 21 ? { label: 'Good evening', sub: 'Wind down with something calm', genre: 'Chill' }
-        : { label: 'Late night', sub: 'Quiet listening for the night', genre: 'Acapella' };
-      var todSongs = c.visibleSongs(vf, st.get('hiddenSongs'), st.get('hiddenArtists'))
-        .filter(function (s) { return ((c.byId[s.artistId] || {}).g || '') === tod.genre; }).slice(0, 12);
-      if (todSongs.length) {
-        h += '<div class="sec" data-timeofday="' + tod.genre + '">' + secHead(tod.label + ' — ' + tod.sub, 'list/genre/' + encodeURIComponent(tod.genre)) +
-          rowX(todSongs.map(function (s) { return vCard(s); }).join('')) + '</div>';
-      }
+      mixesTitle = tod.label + ' — Smart Mixes For You';
+      var firstIds = {};
+      tod.first.forEach(function (id) { firstIds[id] = 1; });
+      var head = [], rest = [];
+      mixes.forEach(function (m) { (firstIds[m.id] ? head : rest).push(m); });
+      head.sort(function (a, b) { return tod.first.indexOf(a.id) - tod.first.indexOf(b.id); });
+      mixesOrdered = head.concat(rest);
     }
-    // v1.18: Genres is the FIRST thing on Home, before Smart Mixes.
-    h += '<div class="sec">' + secHead('Smart Mixes For You') +
-      rowX(mixes.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
+    h += '<div class="sec">' + secHead(mixesTitle) +
+      rowX(mixesOrdered.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
     if (curated.length) {
       h += '<div class="sec">' + secHead('Curated Playlists', 'list/curated') +
         rowX(curated.map(function (p) {
