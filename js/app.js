@@ -152,6 +152,19 @@
     document.getElementById('app').appendChild(t);
     setTimeout(function () { t.remove(); }, 2600);
   }
+  // v1.32: keep the native session copy in sync (see store.js). The
+  // sign-in lives in WebView localStorage, which is per-origin, and
+  // the app runs on file:// and https://, so an update looked like a
+  // sign-out. The native copy (SharedPreferences) survives updates
+  // and is origin-independent. Pass null to clear it on sign-out.
+  // Web/PC has no JM bridge — a no-op there. Never throws.
+  function saveNativeSession(user) {
+    try {
+      if (typeof window !== 'undefined' && window.JM && window.JM.saveSession) {
+        window.JM.saveSession(user ? JSON.stringify(user) : '');
+      }
+    } catch (e) {}
+  }
   // Stream F (22/25): share links. The web app's own URL (the APK
   // WebView is file://, so it falls back to the live GitHub Pages
   // site — same fallback as the update-check origin below).
@@ -1517,6 +1530,7 @@
       if (!window.confirm('Are you sure you want to switch accounts? This signs you out.')) return;
       App.api.signout();
       App.store.set('user', null);
+      saveNativeSession(null);
       App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
       App.go('signin');
       return;
@@ -3297,6 +3311,7 @@
           // code stored only username/token/isAdmin and dropped them,
           // so admin locks never applied to anyone.
           App.store.set('user', { username: u.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           toast('Signed in as ' + u.trim());
           // v1.24: union-merge, never a wholesale overwrite (see
@@ -3677,6 +3692,7 @@
       if (!window.confirm('Are you sure you want to sign out?')) return;
       App.api.signout();
       App.store.set('user', null);
+      saveNativeSession(null);
       // v1.16: signing out clears the admin's locks for this account —
       // the device goes back to its owner's own settings.
       App.store.set('adminLocks', { videos: false, womenVoices: false, downloads: false });
@@ -3715,6 +3731,7 @@
         if (r.error) { if (smsg) smsg.textContent = r.error === 'no-backend' ? 'The sign-in server is not connected yet.' : String(r.error); return; }
         if (r.token) {
           App.store.set('user', { username: su.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           if (App.store.get('user').isAdmin) {
             toast('Signed in as ' + su.trim());
