@@ -119,19 +119,53 @@
     // for this origin too. Web/PC has no JM bridge — a no-op there.
     // Everything is guarded: a missing bridge or bad JSON never
     // breaks boot.
-    if (!this.data.user) {
-      try {
-        if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
-          var sj = window.JM.getSession();
-          if (sj) {
-            var su = JSON.parse(sj);
-            if (su && typeof su === 'object' && su.username) {
-              this.data.user = su;
-              this.save();
-            }
-          }
+    // v1.36 (#32): reconcile the local user with the native copy
+    // instead of trusting one blindly. The native copy carries the
+    // device id and a save time (savedAt). If the local user exists
+    // and the native copy names a DIFFERENT user (username or id),
+    // ignore the native copy — it is stale (e.g. A signed in on
+    // bundled, B on live) — and overwrite native with the local user
+    // immediately, so a later boot on another origin cannot resurrect
+    // the wrong account. If the native copy is missing, re-save the
+    // local user there (self-heal for #31: saveSession uses apply(),
+    // so a kill before the flush could lose the native write while
+    // localStorage still has the user).
+    var nativeUser = null;
+    try {
+      if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
+        var sj = window.JM.getSession();
+        if (sj) {
+          var parsed = JSON.parse(sj);
+          if (parsed && typeof parsed === 'object' && parsed.username) nativeUser = parsed;
         }
-      } catch (e) { /* stay signed out */ }
+      }
+    } catch (e) { nativeUser = null; }
+    if (!this.data.user && nativeUser) {
+      this.data.user = nativeUser;
+      if (nativeUser.deviceId) this.data.deviceId = nativeUser.deviceId;
+      this.save();
+    } else if (this.data.user) {
+      var localUser = this.data.user;
+      var nativeDiffers = !nativeUser ||
+        (nativeUser.username && nativeUser.username !== localUser.username) ||
+        (nativeUser.id && localUser.id && nativeUser.id !== localUser.id);
+      if (nativeDiffers) {
+        try {
+          if (typeof window !== 'undefined' && window.JM && typeof window.JM.saveSession === 'function') {
+            var copy = {};
+            Object.keys(localUser).forEach(function (k) { copy[k] = localUser[k]; });
+            if (this.data.deviceId) copy.deviceId = this.data.deviceId;
+            copy.savedAt = Date.now();
+            window.JM.saveSession(JSON.stringify(copy));
+          }
+        } catch (e2) {}
+      } else if (nativeUser.deviceId && !this.data.deviceId) {
+        this.data.deviceId = nativeUser.deviceId;
+        this.save();
+      }
+      // The local user object can carry a device id from an older
+      // native save — seed the deviceId key from it too.
+      if (!this.data.deviceId && localUser.deviceId) this.data.deviceId = localUser.deviceId;
     }
     // Stream C: autoplay defaults to the autoQueue setting (ON unless the
     // user turned Auto-Queue off) — but only when no explicit autoplay
