@@ -475,6 +475,15 @@ input[type="search"]::-ms-clear{display:none}
 .catchip{flex:0 0 auto;padding:9px 17px;border-radius:999px;background:var(--card);border:1px solid var(--line);
   font-size:14px;font-weight:600;white-space:nowrap;color:var(--text)}
 .catchip.on{background:#fff;color:#111;border-color:#fff}
+/* jm-v204: the genre row's → arrow back (dropped in jm-v191) — fixed at
+   the right end of the sticky header, opens the Genres page. Same look
+   as the section arrows (.sec-head .arrow). */
+.home-genre-row{display:flex;align-items:flex-start;gap:8px}
+.home-genre-row .catchips{flex:1 1 auto;min-width:0}
+.genre-arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);
+  color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;
+  flex-shrink:0;padding:0;line-height:1;margin-top:4px}
+.genre-arrow svg{width:16px;height:16px;display:block}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
@@ -489,6 +498,9 @@ input[type="search"]::-ms-clear{display:none}
 .mixcard-lg .mix-txt{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;display:flex;flex-direction:column}
 .mixcard-lg .mix-txt .t{font-weight:800;font-size:14px;color:#fff;line-height:1.25}
 .mixcard-lg .mix-txt .s{font-size:12.5px;color:rgba(255,255,255,.8);margin-top:3px}
+/* jm-v204: the song count in front of a mix subtitle, gold like the
+   approved preview ("20 songs · Because you listen to 8th Day"). */
+.mixcard-lg .mix-txt .s .mix-count{color:var(--accent-bright);font-weight:700}
 /* Video cards (v1.24, Task C): duration badge — top-left on vcards (the
    title/subtitle now sit on the picture at the bottom), bottom-right on
    the big featured card where the text sits below the art. */
