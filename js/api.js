@@ -20,6 +20,7 @@
     // 1 hour; without this the app silently loses the backend (the
     // Admin accounts list showed "No accounts loaded" because the
     // profiles fetch kept failing with an expired JWT).
+    this._uid = null;   // auth user uuid, from the profiles row
     // v1.33: restore the tokens from the stored user on boot. The Api is
     // constructed fresh on every app open, so _token/_refreshToken were
     // always null after a restart — changePassword then failed with
@@ -30,9 +31,11 @@
     if (u0) {
       if (u0.token) this._token = u0.token;
       if (u0.refreshToken) this._refreshToken = u0.refreshToken;
+      // v1.34 (#5): restore the profile id too, so _getUid (and sync)
+      // work immediately on boot without a username lookup.
+      if (u0.id) this._uid = u0.id;
     }
     this._refreshing = null; // in-flight refresh promise (dedupe)
-    this._uid = null;   // auth user uuid, from the profiles row
   }
   Api.prototype.base = function () { return (window.JM_CONFIG || {}).BACKEND_URL || ''; };
   Api.prototype.key = function () { return (window.JM_CONFIG || {}).SUPABASE_ANON_KEY || ''; };
@@ -151,6 +154,10 @@
     if (self._uid) return Promise.resolve(self._uid);
     var u = (self.store && self.store.get('user')) || null;
     if (!u) return Promise.resolve(null);
+    // v1.34 (#5): the stored user carries the profile id (signin returns
+    // it) — use it directly instead of a username lookup, which failed
+    // when the stored name was not the canonical one ("Shloime").
+    if (u.id) { self._uid = u.id; return Promise.resolve(self._uid); }
     return self._req('GET', '/rest/v1/profiles?username=eq.' + encodeURIComponent(u.username) + '&select=id')
       .then(function (rows) {
         if (rows && rows.length && rows[0].id) { self._uid = rows[0].id; return self._uid; }
@@ -308,10 +315,16 @@
   Api.prototype.syncGet = function () {
     var self = this;
     return self._getUid().then(function (uid) {
-      if (!uid) return {};
+      if (!uid) return { error: 'Not signed in' };
       return self._req('GET', '/rest/v1/sync_docs?user_id=eq.' + encodeURIComponent(uid) + '&select=data')
         .then(function (rows) {
-          if (!rows || rows.error || !rows.length) return {};
+          // v1.34 (#1): propagate a backend/network error instead of
+          // returning {} — the boot sync must be able to tell "the pull
+          // failed" (do NOT push) from "no server doc yet" (empty, safe).
+          // Both existing callers already check for .error.
+          if (!rows) return {};
+          if (rows.error) return { error: rows.error };
+          if (!rows.length) return {};
           return rows[0].data || {};
         });
     });
