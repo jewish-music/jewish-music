@@ -393,6 +393,19 @@
   }
   // Renders a song list in the current global layout: rows (list) or cards (grid).
   // Stream A: the displayed list is sorted by the listSort preference.
+  // jm-v192: 'Latest Releases' shows the first 100 songs right away
+  // (fast to open) and loads 100 more per tap, up to the full 300.
+  // App._lastList still holds all 300 so Play All queues the whole list.
+  function latestListHTML() {
+    var all = App._lastList || [];
+    var shown = Math.min(App._latestShown || 100, all.length);
+    var h = songListHTML(all.slice(0, shown), all, { showFav: true });
+    if (shown < all.length) {
+      h += '<button class="btn block" data-action="show-more-latest" style="margin-top:12px">Show more (' + (all.length - shown) + ' more)</button>';
+    }
+    return h;
+  }
+
   function songListHTML(songs, queueList, opts) {
     var lay = App.store.get('listLayout') || 'list';
     opts = opts || {};
@@ -1086,6 +1099,15 @@
     if (action === 'toggle-drawer') { var dr = $('#drawer'); if (dr && dr.classList.contains('open')) hideDrawer(); else openDrawer(); return; }
     if (action === 'open-notifications') { openNotifications(); return; }
     if (action === 'close-sheet') { hideSheet(); return; }
+    // jm-v192: 'Latest Releases' "Show more" — reveal 100 more songs
+    // in place (no full re-render, so the scroll position stays).
+    if (action === 'show-more-latest') {
+      var allL = App._lastList || [];
+      App._latestShown = Math.min((App._latestShown || 100) + 100, allL.length);
+      var boxL = document.getElementById('latest-list');
+      if (boxL) boxL.innerHTML = latestListHTML();
+      return;
+    }
     if (action === 'fav') {
       var on = App.store.toggleFav(d.song);
       toast(on ? 'Added to Favorites' : 'Removed from Favorites'); hideSheet(); App.syncSoon(); App.render(); return;
@@ -1975,6 +1997,11 @@
     } else if (kind === 'quickpicks' || kind === 'latest') {
       title = kind === 'quickpicks' ? 'Quick Picks' : 'Latest Releases';
       // jm-v172: 'latest' spans ALL years. Quick Picks stays a short newest mix.
+      // jm-v192: the 'Latest Releases' list is 300 songs — filtering +
+      // sorting the whole catalog and building 300 rows made opening
+      // the screen slow. Show the first 100 right away and load the
+      // rest with "Show more" (no extra tap to see them all, just
+      // faster to open). Play All still queues the full 300.
       var list;
       if (kind === 'latest') {
         var allSongs = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
@@ -1985,10 +2012,11 @@
         // slice, like every other list does.
         list = applyListSort(allSongs).slice(0, 300);
         setList(list);
+        App._latestShown = 100;
       } else {
         list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
       }
-      html = list.length ? playAllBtn('▶ Play All') + listToolsHTML() + songListHTML(list, list, { showFav: true }) : '<div class="empty">No songs here yet.</div>';
+      html = list.length ? playAllBtn('▶ Play All') + listToolsHTML() + (kind === 'latest' ? '<div id="latest-list">' + latestListHTML() + '</div>' : songListHTML(list, list, { showFav: true })) : '<div class="empty">No songs here yet.</div>';
     } else if (kind === 'singers') {
       title = 'Singers';
       // v1.18: search box + grid/list toggle. Results live in their own
