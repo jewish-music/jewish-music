@@ -2282,7 +2282,6 @@
     { label: 'Triple-Tap Headset Button', sub: 'What a triple-tap on the headset does', group: 'Headphones, Car & Screen', key: 'headsetTripleTap' },
     { label: 'Android Auto', sub: 'Car', group: 'Headphones, Car & Screen', key: 'android-auto' },
     { label: 'Keep Screen Awake', sub: 'Prevent screen dimming during Lyrics or Driving', group: 'Headphones, Car & Screen', key: 'keepAwake' },
-    { label: 'Open JM Admin', sub: 'Manage accounts, locks, live songs, lyrics & banners', group: 'Admin Control Center', key: 'open-admin' },
     { label: 'Check for updates & refresh catalog', sub: 'Check for a new app version', group: 'App & Updates', key: 'check-updates' },
     { label: 'Change password', sub: 'Set a new password', group: 'Account & Cloud Sync', key: 'changepw' },
     // Not a Settings row, but the user searches for it from Settings —
@@ -3369,9 +3368,9 @@
     hc += row('Keep Screen Awake', 'Prevent screen dimming during Lyrics or Driving', toggleHTML('keepAwake', st.get('keepAwake')));
     h += grp('Headphones, Car & Screen', hc);
 
-    // --- Admin Control Center (Tab; links to the SEPARATE admin app) ---
-    h += grp('Admin Control Center', row('Open JM Admin', 'Manage accounts, locks, live songs, lyrics &amp; banners',
-      '<a class="btn-gold" href="admin.html">Open Admin →</a>'));
+    // jm-v184: the Admin Control Center row is GONE from the regular
+    // app — the admin lives ONLY in the separate admin page
+    // (admin.html). No admin entry here, for anyone.
 
     // --- Stream G: Your Listening & Taste ---
     var lt = '';
