@@ -106,13 +106,15 @@
   // persist both. Returns a promise of true/false. Deduplicated: if a
   // refresh is already in flight, concurrent callers share it.
   // v1.36 (#33): records WHY a refresh failed in _refreshFail. An
-  // invalid_grant is definitive — the token is dead — so the session is
-  // cleared (see _handleDeadSession). But first retry once with the
-  // refresh token from the NATIVE session copy: another origin may have
-  // refreshed already and stored a newer token there, while this origin
-  // still holds the rotated-out one — clearing on that would sign the
-  // user out even though a valid session exists. A network failure never
-  // clears anything (an offline boot must not sign the user out).
+  // invalid_grant means the stored refresh token is dead — but a
+  // background refresh must NEVER sign the user out on its own: the
+  // token can be stale just because another origin refreshed first
+  // (rotation), and clearing here signed him out on a normal morning
+  // open (2026-12-02). So a failed refresh only records the failure
+  // and returns false; the caller decides. The user stays signed in
+  // locally and the next API call retries the refresh on demand.
+  // A network failure never clears anything (an offline boot must not
+  // sign the user out).
   Api.prototype._refreshAccess = function () {
     var self = this;
     if (self._refreshing) return self._refreshing;
@@ -142,7 +144,6 @@
               return self._refreshAccess();
             }
             self._refreshFail = 'invalid';
-            self._handleDeadSession();
             return false;
           }
           self._refreshFail = 'error';
@@ -191,8 +192,11 @@
   // v1.36 (#33): the session is definitively dead (refresh token
   // invalid — revoked, rotated out, or invalidated by a password
   // reset). Clear it everywhere — in-memory, localStorage and native —
-  // and tell the app, which toasts and routes to sign-in. Never called
-  // for a network/transient failure.
+  // and tell the app, which toasts and routes to sign-in. NOTE: this
+  // is NO LONGER called from a background refresh — a failed refresh
+  // at boot signed him out on a normal morning open (2026-12-02), so
+  // only an explicit sign-out clears the session now. Kept for that
+  // explicit use. Never called for a network/transient failure.
   Api.prototype._handleDeadSession = function () {
     var self = this;
     self._token = null; self._refreshToken = null; self._uid = null;
@@ -201,11 +205,13 @@
     try { if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new CustomEvent('jm-session-expired')); } catch (e3) {}
   };
   // v1.36 (#33): validate a restored session on boot. True when the
-  // access token is still valid or a refresh succeeds. False only when
-  // the session is definitively dead (invalid grant) — the session is
-  // cleared already by then. Offline/transient failures and a missing
-  // refresh token with a still-working access token leave the session
-  // alone, so an offline boot never signs the user out.
+  // access token is still valid or a refresh succeeds. False when the
+  // session could not be renewed — but a failed renewal NEVER clears
+  // the session or signs the user out (see _refreshAccess): the token
+  // can be stale just because another origin refreshed first, and
+  // clearing on a normal morning open signed him out (2026-12-02).
+  // The user stays signed in locally; the next API call retries the
+  // refresh on demand, and only an explicit sign-out clears anything.
   Api.prototype.validateSession = function () {
     var self = this;
     var u = (self.store && self.store.get('user')) || null;
@@ -233,7 +239,6 @@
           var online = true;
           try { online = (typeof navigator === 'undefined' || navigator.onLine !== false); } catch (e2) {}
           if (!online) return true;
-          self._handleDeadSession();
           return false;
         });
       }
