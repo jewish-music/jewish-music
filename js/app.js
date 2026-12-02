@@ -3317,7 +3317,7 @@
 
     // --- App & Updates (ours) ---
     var au = '';
-    au += row('Jewish Music 1.24 (build 24)',
+    au += row('Jewish Music 1.33 (build 33)',
       App.catalog.songs.length.toLocaleString() + ' songs • ' + App.catalog.artists.length + ' singers • ' + App.catalog.albums.length.toLocaleString() + ' albums', '');
     au += row('Check for updates &amp; refresh catalog', 'Check for a new app version and pull the newest songs from the server',
       '<button class="btn-outline" data-action="check-updates">Check now</button>');
