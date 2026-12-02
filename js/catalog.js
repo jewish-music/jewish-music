@@ -213,6 +213,9 @@
         a.g = assignGenre(a); // v1.15: every artist gets one of the 8 Home genre chips
         (a.songs || []).forEach(function (s) { self.songs.push(songObj(a, s)); });
       });
+      // jm-v193: the catalog changed — drop the visibleSongs cache.
+      self._visKey = null;
+      self._visCache = null;
       self._buildAlbums();
       self.loaded = true;
       return self;
@@ -365,13 +368,29 @@
       return true;
     });
   };
+  // jm-v193: visibleSongs filters the whole 29k catalog on EVERY list
+  // navigation, which made going into screens slow. The inputs change
+  // rarely (voice filter, acapella, hidden lists), so cache the result
+  // and return a copy (callers sort it in place — a copy keeps the
+  // cache intact). The cache is cleared whenever the catalog reloads.
+  Catalog.prototype._visKey = null;
+  Catalog.prototype._visCache = null;
+  function _visFingerprint(obj) {
+    if (!obj) return '';
+    var keys = Object.keys(obj);
+    if (!keys.length) return '';
+    keys.sort();
+    return keys.join(',');
+  }
   Catalog.prototype.visibleSongs = function (voiceFilter, hiddenIds, hiddenSingers) {
     var self = this;
+    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
+    if (this._visKey === key && this._visCache) return this._visCache.slice();
     // Dedupe by videoId: the same song can be listed under two artists
     // (a duet, or the same song in music.json and women.json), which put
     // it in this.songs twice and doubled it in genre Songs lists.
     var seen = {};
-    return this.songs.filter(function (s) {
+    var out = this.songs.filter(function (s) {
       if (voiceFilter === 'hide-women' && hasWomensVoice(s.sex)) return false;
       if (hiddenIds && hiddenIds[s.videoId]) return false;
       if (isHiddenSinger(s.artist, hiddenSingers)) return false;
@@ -380,6 +399,9 @@
       seen[s.videoId] = true;
       return true;
     });
+    this._visKey = key;
+    this._visCache = out;
+    return out.slice();
   };
   Catalog.prototype.latestReleases = function (n, voiceFilter, hiddenIds, hiddenSingers) {
     // jm-v172: all years, newest first (no 2024 cutoff) — old songs stay in the list.
