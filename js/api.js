@@ -20,6 +20,17 @@
     // 1 hour; without this the app silently loses the backend (the
     // Admin accounts list showed "No accounts loaded" because the
     // profiles fetch kept failing with an expired JWT).
+    // v1.33: restore the tokens from the stored user on boot. The Api is
+    // constructed fresh on every app open, so _token/_refreshToken were
+    // always null after a restart — changePassword then failed with
+    // "Not signed in" even though the user WAS signed in (stored
+    // session), so a password change never saved and the old password
+    // stayed live. That is why a new password kept failing at sign-in.
+    var u0 = (store && store.get('user')) || null;
+    if (u0) {
+      if (u0.token) this._token = u0.token;
+      if (u0.refreshToken) this._refreshToken = u0.refreshToken;
+    }
     this._refreshing = null; // in-flight refresh promise (dedupe)
     this._uid = null;   // auth user uuid, from the profiles row
   }
@@ -185,16 +196,32 @@
 
   Api.prototype.changePassword = function (newPass) {
     var self = this;
-    if (!self._token) return Promise.resolve({ error: 'Not signed in' });
+    // v1.33: fall back to the stored user token (the constructor restores
+    // it on boot, but be safe if this Api was built before a sign-in).
+    // If the stored access token is expired the PUT comes back 401 —
+    // refresh once and retry, so changing the password works even hours
+    // after the last sign-in.
+    var tok = self._token || (((self.store && self.store.get('user')) || {}).token);
+    if (!tok) return Promise.resolve({ error: 'Not signed in' });
     newPass = (newPass || '').trim();
-    return fetch(self.base() + '/auth/v1/user', {
-      method: 'PUT',
-      headers: { 'apikey': self.key(), 'Authorization': 'Bearer ' + self._token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: newPass })
-    }).then(function (r) {
-      return r.json().then(function (j) {
-        if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Could not change password' };
-        return { ok: true };
+    var put = function (t) {
+      return fetch(self.base() + '/auth/v1/user', {
+        method: 'PUT',
+        headers: { 'apikey': self.key(), 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: newPass })
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (r.status === 401) return { _retry401: true, error: j.msg || j.error_description || j.message || 'Could not change password' };
+          if (!r.ok) return { error: j.msg || j.error_description || j.message || 'Could not change password' };
+          return { ok: true };
+        });
+      });
+    };
+    return put(tok).then(function (res) {
+      if (!res._retry401) return res;
+      return self._refreshAccess().then(function (ok) {
+        if (!ok || !self._token) return { error: res.error };
+        return put(self._token);
       });
     }).catch(function (e) { return { error: String(e && e.message || e) }; });
   };
