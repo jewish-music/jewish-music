@@ -31,6 +31,7 @@
 
   var DEFAULTS = {
     theme: 'gold',                 // v1.24: 'gold' (Dark Gold) | 'oled' (Pure Black) | 'midnight'
+    settingsUpdatedAt: 0,          // ms timestamp of the last local change to a synced setting (voiceFilter/blockVideos/eqPreset/theme) — the sync merge only applies server settings when the server copy is newer
     voiceFilter: 'all',            // 'all' | 'hide-women'  (women's voices filter)
     blockVideos: false,
     pin: '',                        // 4-digit PIN; empty = no PIN lock
@@ -59,6 +60,7 @@
     // Cleared on sign-out. v1.16: these used to be loaded and then ignored.
     adminLocks: { videos: false, womenVoices: false, downloads: false },
     favorites: {},                   // videoId -> true
+    favoritesRemoved: {},           // videoId -> true: tombstones for unfavorited songs, synced so an unfavorite propagates instead of resurrecting on the next merge
     playlists: [],                  // {id, name, songs:[videoId], created}
     downloads: {},                  // videoId -> {size, date}
     history: [],                    // {videoId, at, finished}
@@ -174,8 +176,12 @@
   // --- favorites ---
   Store.prototype.isFav = function (id) { return !!this.data.favorites[id]; };
   Store.prototype.toggleFav = function (id) {
-    if (this.data.favorites[id]) delete this.data.favorites[id];
-    else this.data.favorites[id] = true;
+    // v1.35 (#14): keep a tombstone for an unfavorite — without one the
+    // server still holds the song and the next merge resurrects it.
+    // Favoriting again clears the tombstone.
+    this.data.favoritesRemoved = this.data.favoritesRemoved || {};
+    if (this.data.favorites[id]) { delete this.data.favorites[id]; this.data.favoritesRemoved[id] = true; }
+    else { this.data.favorites[id] = true; delete this.data.favoritesRemoved[id]; }
     this.save(); return !!this.data.favorites[id];
   };
 
@@ -254,6 +260,10 @@
     this.data.history.unshift({ videoId: videoId, at: Date.now(), finished: !!finished });
     if (this.data.history.length > 500) this.data.history.length = 500;
     this.save();
+    // v1.35 (#16): history used to never reach the server on its own —
+    // only an unrelated edit triggered a push. Tell the app a play was
+    // recorded so it can sync (debounced, like every other change).
+    try { if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('jm-history')); } catch (e) {}
   };
   // Smart Mixes: learn from plays/finishes/skips/favorites; ALWAYS respect the
   // women's-voices filter. Returns [{id,title,sub,songs:[videoId],emoji}].
