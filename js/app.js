@@ -152,6 +152,12 @@
     document.getElementById('app').appendChild(t);
     setTimeout(function () { t.remove(); }, 2600);
   }
+  // Surface a failed local save / unreadable store (store.js dispatches
+  // these events; the store cannot toast itself — different scope).
+  // Registered at script load so they are in place before App.boot
+  // constructs the store.
+  window.addEventListener('jm-save-failed', function () { toast("Couldn't save — storage full"); });
+  window.addEventListener('jm-store-corrupt', function () { toast("Your saved data couldn't be read"); });
   // v1.32: keep the native session copy in sync (see store.js). The
   // sign-in lives in WebView localStorage, which is per-origin, and
   // the app runs on file:// and https://, so an update looked like a
@@ -1528,12 +1534,16 @@
       // v1.24: pull (union-merge) then push — the same merge as sign-in.
       if (!App.store.get('user')) { toast('Sign in to sync'); return; }
       toast('Syncing…');
+      var syncFailed = false;
       App.api.syncGet().then(function (sd) {
-        if (!sd || sd.error) { toast('Sync failed — check your connection'); return; }
+        if (!sd || sd.error) { syncFailed = true; toast('Sync failed — check your connection'); return; }
         App.mergeSyncData(sd);
+        App._bootSyncDone = true;
         return App.api.syncPush();
       }).then(function (r) {
-        if (r && r.error) { toast('Sync failed — check your connection'); return; }
+        if (syncFailed) return;
+        if (r && r.error) { toast('Sync failed — check your connection'); App._syncDirty = true; return; }
+        App._syncDirty = false;
         toast('Synced'); App.render();
       });
       return;
@@ -3322,16 +3332,21 @@
           // v1.16: keep the per-user locks from the profile — the old
           // code stored only username/token/isAdmin and dropped them,
           // so admin locks never applied to anyone.
-          App.store.set('user', { username: u.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          // v1.34 (#5): store the profile's canonical username (and id),
+          // not the raw typed name — "Shloime" stored as-is made _getUid
+          // look up a profile that does not exist, so sync never worked.
+          var cu = (r.user && r.user.username) || u.trim();
+          App.store.set('user', { username: cu, token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
           saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           toast('Signed in as ' + u.trim());
           // v1.24: union-merge, never a wholesale overwrite (see
           // App.mergeSyncData) — local favorites/playlists/history that
           // are not on the server yet are KEPT.
-          App.api.syncGet().then(function (s) {
-            if (s && !s.error) App.mergeSyncData(s);
-          });
+          // v1.34 (#10): push the merged state back, so a sign-in on a
+          // fresh origin uploads the local library instead of only
+          // pulling. No push if the pull failed (fail closed).
+          App.syncAfterSignin();
           App.go('home');
         } else if (msg) msg.textContent = 'Could not sign in — check the username and password.';
       });
@@ -3742,11 +3757,16 @@
       App.api.signin(su.trim(), sp).then(function (r) {
         if (r.error) { if (smsg) smsg.textContent = r.error === 'no-backend' ? 'The sign-in server is not connected yet.' : String(r.error); return; }
         if (r.token) {
-          App.store.set('user', { username: su.trim(), token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0 });
+          // v1.34 (#5): canonical username + profile id (see bindSignin).
+          var cu2 = (r.user && r.user.username) || su.trim();
+          App.store.set('user', { username: cu2, token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
           saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           if (App.store.get('user').isAdmin) {
             toast('Signed in as ' + su.trim());
+            // v1.34 (#10): the admin sign-in did no sync at all — pull,
+            // merge and push back like a normal sign-in.
+            App.syncAfterSignin();
             App.render();
           } else if (smsg) {
             smsg.textContent = 'This account is not an admin account.';
@@ -4337,10 +4357,82 @@
     if (App.player) App.player._pushSettings();
   };
 
+  // Boot sync gate (#1): after an update the app can open on a NEW
+  // origin with an EMPTY local store. No push may fire until the server
+  // doc has been pulled and merged — otherwise a push overwrites the
+  // server copy of the library with a near-empty doc. Fail closed: if
+  // the pull fails, pushes stay blocked until a pull succeeds (a later
+  // change re-attempts it, or the user runs a manual Sync).
+  App._bootSyncDone = false;
+  App._bootSyncing = null;
+  App._bootSyncLastFail = 0;
+  App._syncDirty = false;   // a change is waiting to be pushed
+  App._syncRetries = 0;     // retries used in the current push episode
+  App.bootSync = function () {
+    if (!App.api.connected() || !App.store.get('user')) return Promise.resolve(false);
+    if (App._bootSyncDone) return Promise.resolve(true);
+    if (App._bootSyncing) return App._bootSyncing;
+    // Don't hammer a dead network: one attempt per 15s at most.
+    if (Date.now() - (App._bootSyncLastFail || 0) < 15000) return Promise.resolve(false);
+    App._bootSyncing = App.api.syncGet().then(function (sd) {
+      App._bootSyncing = null;
+      if (!sd || sd.error) { App._bootSyncLastFail = Date.now(); return false; }
+      App.mergeSyncData(sd);
+      App._bootSyncDone = true;
+      // Push the merged state: it is the union of server + local, so it
+      // cannot clobber, and it uploads local-only changes from a previous
+      // session (killed before its push) plus any change made while the
+      // boot sync was pending.
+      App._syncDirty = false;
+      App.api.syncPush().then(function (r) {
+        if (r && r.error) App._syncDirty = true;
+      }).catch(function () { App._syncDirty = true; });
+      return true;
+    }, function () { App._bootSyncing = null; App._bootSyncLastFail = Date.now(); return false; });
+    return App._bootSyncing;
+  };
+
+  // Pull + union-merge + push back after a sign-in (#10). The push only
+  // runs after a successful pull — never push an unmerged local store.
+  App.syncAfterSignin = function () {
+    return App.api.syncGet().then(function (s) {
+      if (!s || s.error) { App._syncDirty = true; return; }
+      App.mergeSyncData(s);
+      App._bootSyncDone = true;
+      return App.api.syncPush();
+    }).then(function (r) {
+      if (r && r.error) App._syncDirty = true; else App._syncDirty = false;
+    }).catch(function () { App._syncDirty = true; });
+  };
+
   App.syncSoon = function () {
     if (!App.api.connected() || !App.store.get('user')) return;
+    App._syncDirty = true;
+    App._syncRetries = 0; // a new change starts a fresh retry episode
+    clearTimeout(App._syncRetryT);
+    // #1: never push before the boot sync pulled the server doc.
+    if (!App._bootSyncDone) { App.bootSync(); return; }
     clearTimeout(App._syncT);
-    App._syncT = setTimeout(function () { App.api.syncPush(); }, 1500);
+    App._syncT = setTimeout(function () { App._syncPushNow(); }, 1500);
+  };
+
+  App._syncPushNow = function () {
+    if (!App.api.connected() || !App.store.get('user') || !App._bootSyncDone) return;
+    App.api.syncPush().then(function (r) {
+      if (r && r.error) return App._syncPushFailed();
+      App._syncDirty = false; App._syncRetries = 0;
+    }).catch(function () { App._syncPushFailed(); });
+  };
+  App._syncPushFailed = function () {
+    App._syncDirty = true;
+    // One retry with backoff; after that the dirty flag keeps the change
+    // until the next push attempt (a new change or a manual Sync).
+    if ((App._syncRetries || 0) < 1) {
+      App._syncRetries = (App._syncRetries || 0) + 1;
+      toast('Sync failed — will retry');
+      clearTimeout(App._syncRetryT);
+      App._syncRetryT = setTimeout(function () { App._syncPushNow(); }, 15000);
+    }
   };
 
   /* ---------- floating pill mini-player ---------- */
@@ -4404,6 +4496,19 @@
     App.store = new window.JMStore();
     applyTheme(App.store.get('theme') || 'gold');
     App.api = new window.JMAPI(App.store);
+    // v1.34 (#1): pull the server doc before any push can fire — on a
+    // fresh origin the local store is empty and an early push would
+    // overwrite the server copy of the library.
+    App.bootSync();
+    // v1.34 (#7): flush a pending sync push when the app is hidden or
+    // paused, so a change is not left unpushed just because the user
+    // switched away. Best-effort on pagehide (the fetch may not finish).
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && App._syncDirty) { clearTimeout(App._syncT); App._syncPushNow(); }
+    });
+    window.addEventListener('pagehide', function () {
+      if (App._syncDirty) { try { App._syncPushNow(); } catch (e) {} }
+    });
     App.catalog = new window.JMCatalog();
     bindMiniPlayer();
     $('#backbtn').addEventListener('click', function () { App.back(); });
