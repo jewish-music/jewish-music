@@ -109,6 +109,10 @@
           u.token = self._token;
           if (self._refreshToken) u.refreshToken = self._refreshToken;
           self.store.set('user', u);
+          // v1.32: the native session copy (see store.js) must get the
+          // new token too, or a restore after an update would hand back
+          // an expired one. Same object the store keeps.
+          try { if (typeof window !== 'undefined' && window.JM && window.JM.saveSession) window.JM.saveSession(JSON.stringify(u)); } catch (e) {}
         }
         return true;
       });
