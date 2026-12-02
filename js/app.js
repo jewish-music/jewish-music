@@ -4695,10 +4695,12 @@
     App.bootSync();
     // v1.36 (#27): retry a device-row delete that failed at sign-out.
     App.api._flushPendingDeviceCleanup().catch(function () {});
-    // v1.36 (#33): validate a restored session — a dead refresh token
-    // leaves the user looking signed in while every backend call 401s.
-    // Validation only clears the session on a definitive invalid
-    // grant; offline/transient failures leave it alone.
+    // v1.36 (#33): validate a restored session — renew the access
+    // token if it expired. A failed renewal NEVER signs the user out
+    // (see api.js): a stale refresh token can just mean another origin
+    // refreshed first, and clearing on a normal morning open signed
+    // him out (2026-12-02). The user stays signed in; the next API
+    // call retries the refresh on demand.
     if (App.store.get('user')) {
       App.api.validateSession().catch(function () {});
     }
