@@ -710,6 +710,9 @@
 
   function afterRender(route, arg) {
     if (route === 'nowplaying') App.renderNowPlaying(true);
+    // jm-v182: the header bell lives on Home — refresh its unread dot
+    // after each render so a new announcement lights it up.
+    if (route === 'home') refreshNotifDot();
     // Stream F (22): a #/song/<id> link starts the song. Autoplay is
     // often blocked without a tap, so the screen always shows its own
     // Play button too — the link never lands on a dead page. Silent
@@ -941,6 +944,57 @@
     document.getElementById('app').appendChild(d);
   }
   function hideSheet() { var s = $('#sheet'); if (s) s.remove(); }
+
+  /* ---------- Notifications inbox (jm-v182) ----------
+     Bell in the header. Receive-only: it lists the announcements
+     from the public.notifications table (newest first). He does not
+     send from here — the admin posts one by saving a banner (see
+     admin-save-banner), which also drops a row in the table.
+     The gold dot on the bell means there is something newer than
+     the last time he opened the inbox; opening it marks all read.
+     Falls back to the current home banner when the table is empty
+     or unreachable, so the bell is never an empty page. */
+  function notifDate(iso) {
+    try { var d = new Date(iso); if (isNaN(d)) return ''; return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; }
+  }
+  function openNotifications() {
+    var seen = App.store.get('notifSeenAt') || 0;
+    showSheet('<h2 style="margin:2px 0 12px">Notifications</h2><div id="notif-list"><div style="color:var(--muted);padding:8px 0">Loading…</div></div>');
+    App.api.getNotifications().then(function (rows) {
+      var list = document.getElementById('notif-list');
+      if (!list) return;
+      var items = (rows || []).slice();
+      if (!items.length) {
+        var b = App.store.get('banner');
+        if (b) items = [{ title: 'Announcement', body: b, created_at: new Date().toISOString() }];
+      }
+      if (!items.length) items = [{ title: 'Welcome to Jewish Music', body: 'New songs and mixes are added all the time — check back here for announcements.', created_at: new Date().toISOString() }];
+      list.innerHTML = items.map(function (n) {
+        var unread = n.created_at && new Date(n.created_at).getTime() > seen;
+        return '<div style="padding:12px 2px;border-top:1px solid var(--line)"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1">' + esc(n.title || 'Announcement') + '</b><span style="color:var(--muted);font-size:12px;white-space:nowrap">' + esc(notifDate(n.created_at)) + '</span></div>' +
+          '<div style="color:var(--text);opacity:.85;line-height:1.55;margin-top:4px">' + esc(n.body || '') + '</div>' +
+          (unread ? '<div style="color:var(--accent-bright);font-size:12px;font-weight:700;margin-top:4px">New</div>' : '') + '</div>';
+      }).join('');
+      App.store.set('notifSeenAt', Date.now());
+      refreshNotifDot(0);
+    }).catch(function () {
+      var list = document.getElementById('notif-list');
+      if (list) list.innerHTML = '<div style="color:var(--muted);padding:8px 0">Could not load notifications — check your connection and try again.</div>';
+    });
+  }
+  function refreshNotifDot(unreadCount) {
+    var dot = document.getElementById('notif-dot');
+    if (!dot) return;
+    if (unreadCount === undefined) {
+      App.api.getNotifications().then(function (rows) {
+        var seen = App.store.get('notifSeenAt') || 0;
+        var n = (rows || []).filter(function (r) { return r.created_at && new Date(r.created_at).getTime() > seen; }).length;
+        refreshNotifDot(n);
+      }).catch(function () {});
+      return;
+    }
+    dot.style.display = unreadCount > 0 ? 'block' : 'none';
+  }
   // Move the gold "on" highlight to the picked option inside the open
   // sheet. renderNowPlaying() rebuilds the Now Playing screen, not the
   // sheet, so without this the highlight stayed stuck on the old option
@@ -1051,6 +1105,7 @@
 
   function handleAction(action, d) {
     if (action === 'toggle-drawer') { var dr = $('#drawer'); if (dr && dr.classList.contains('open')) hideDrawer(); else openDrawer(); return; }
+    if (action === 'open-notifications') { openNotifications(); return; }
     if (action === 'close-sheet') { hideSheet(); return; }
     if (action === 'fav') {
       var on = App.store.toggleFav(d.song);
@@ -1665,25 +1720,22 @@
   App.Screens = Screens;
 
   /* ---------- Home top (v1.24, Task C — Tab's WEB app look) ----------
-     Gold music-note-in-circle logo + "Jewish Music" + search icon in a
-     circle + gold-outlined Sign In pill (username when signed in);
-     Music/Videos as gold pills. The genre chips live in the Genres
-     section below (both rows: the category filter chips AND the mood
-     chips) — they are NOT a separate row above Genres. No bottom
-     nav bar — the drawer stays the navigation (since v1.18). */
+     jm-v182: header rework (his call 2026-12-02): logo + "Jewish Music"
+     on the left, a space, then on the right the bell, search and menu
+     (menu at the very end). The name/sign-in pill is GONE from the
+     header — the name shows inside (drawer account / Settings) and
+     sign-in lives in the drawer. The bell opens the notifications
+     inbox (receive-only — he does not send from it). */
   function homeTopHTML() {
-    var u = App.store.get('user');
     var h = '<div class="home-top">' +
       '<div class="home-head">' +
       // v1.24: OUR app icon — the black-and-gold JM headphones icon (his
       // pick from 2026-11-25), not Tab's gold music-note-in-circle logo.
       '<img class="home-logo" src="icons/icon-512.png" alt="Jewish Music">' +
       '<span class="home-title">Jewish Music</span>' +
+      '<button class="home-icbtn" data-action="open-notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="notif-dot" id="notif-dot" style="display:none"></span></button>' +
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
       '<button class="home-icbtn" data-action="toggle-drawer" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
-      (u
-        ? '<button class="signin-pill signed" data-action="whoami">' + esc(u.username) + '</button>'
-        : '<button class="signin-pill" data-nav="signin">Sign In</button>') +
       '</div>' +
       '<div class="home-mode">' +
       (App.store.get('privateSession') ? '<span class="pill" style="border:1px solid var(--accent);color:var(--accent);align-self:center;white-space:nowrap">🔒 Private</span>' : '') +
@@ -4108,6 +4160,9 @@
       var b = ($('#ab-text') || {}).value || '';
       App.store.set('banner', b);
       App.api.adminBanner(b).then(function () {});
+      // jm-v182: a new banner is also a notification, so it shows up
+      // in everyone's bell inbox (receive-only — nobody sends from it).
+      if (b.trim()) App.api.postNotification('Announcement', b.trim()).then(function () {});
       toast(b ? 'Banner saved — everyone sees it on Home' : 'Banner cleared'); return;
     }
     if (a === 'admin-clear-banner') {
