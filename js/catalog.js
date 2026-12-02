@@ -214,8 +214,11 @@
         (a.songs || []).forEach(function (s) { self.songs.push(songObj(a, s)); });
       });
       // jm-v193: the catalog changed — drop the visibleSongs cache.
+      // jm-v194: same for the sorted-videos cache.
       self._visKey = null;
       self._visCache = null;
+      self._vidsKey = null;
+      self._vidsCache = null;
       self._buildAlbums();
       self.loaded = true;
       return self;
@@ -402,6 +405,22 @@
     this._visKey = key;
     this._visCache = out;
     return out.slice();
+  };
+  // jm-v194: the Home screen and the Videos tab both filter the whole
+  // catalog for real videos and sort 29k songs by year on EVERY render
+  // — that is what made going back home (and opening Videos) slow.
+  // Cache the sorted list; same key as visibleSongs, cleared on reload.
+  Catalog.prototype._vidsKey = null;
+  Catalog.prototype._vidsCache = null;
+  Catalog.prototype.visibleVideosSorted = function (voiceFilter, hiddenIds, hiddenSingers) {
+    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
+    if (this._vidsKey === key && this._vidsCache) return this._vidsCache;
+    var self = this;
+    var out = this.visibleSongs(voiceFilter, hiddenIds, hiddenSingers).filter(function (s) { return self.realVideos.has(s.videoId); });
+    out.sort(function (a, b) { return (b.year || 0) - (a.year || 0); });
+    this._vidsKey = key;
+    this._vidsCache = out;
+    return out;
   };
   Catalog.prototype.latestReleases = function (n, voiceFilter, hiddenIds, hiddenSingers) {
     // jm-v172: all years, newest first (no 2024 cutoff) — old songs stay in the list.
