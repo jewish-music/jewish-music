@@ -669,6 +669,21 @@
       var du = App.store.get('user');
       acctSub.textContent = du ? 'Logged in' : 'Not signed in';
       acctSub.classList.toggle('in', !!du);
+      // jm-v186: the drawer account shows the PERSON — title is the
+      // username (not "Account"), and the circle shows the first
+      // initial (not the generic person icon). No "Admin" anywhere.
+      var acctTitle = document.querySelector('#drawer .drawer-acct .d-t');
+      var acctIc = document.querySelector('#drawer .drawer-acct .d-ic');
+      if (acctTitle) acctTitle.textContent = du ? du.username : 'Account';
+      if (acctIc) {
+        if (du && du.username) {
+          acctIc.textContent = du.username.charAt(0).toUpperCase();
+          acctIc.classList.add('initial');
+        } else {
+          acctIc.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
+          acctIc.classList.remove('initial');
+        }
+      }
     }
     var main = $('#screen');
     var fn = Screens[p.route] || Screens.home;
