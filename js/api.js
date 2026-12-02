@@ -336,35 +336,64 @@
     return self._getUid().then(function (uid) {
       if (!uid) return { error: 'Not signed in' };
       // v1.24 (Task H): the sync doc now carries history too (sliced to
-      // 300 before push) and the theme, so a sign-in on another device
+      // 500 before push) and the theme, so a sign-in on another device
       // restores them. Stream H: it also carries the Up Next queue
       // (store key `queue`, owned by Stream C — read here, never
       // redefined), sliced to 200, so phone and PC share the queue.
-      // Payload guard: 512 KB cap — history shrinks first,
-      // then playlists, so the push can never blow up the row.
+      // v1.35 (#11): the doc carries the rest of the library too — taste
+      // data, hidden lists, downloads, PIN and the other preferences —
+      // so a reinstall or a second device does not lose them.
+      // v1.35 (#14): favoritesRemoved tombstones, so an unfavorite
+      // propagates instead of resurrecting on the next merge.
       var doc = {
         playlists: s.playlists || [], favorites: s.favorites || {},
-        history: (s.history || []).slice(0, 300),
+        favoritesRemoved: s.favoritesRemoved || {},
+        history: (s.history || []).slice(0, 500),
         queue: (s.queue || []).slice(0, 200),
         settings: {
           voiceFilter: s.voiceFilter, blockVideos: s.blockVideos,
-          eqPreset: s.eqPreset, theme: s.theme || 'gold'
-        }
+          eqPreset: s.eqPreset, theme: s.theme || 'gold',
+          settingsUpdatedAt: s.settingsUpdatedAt || 0
+        },
+        songRatings: s.songRatings || {}, tasteBans: s.tasteBans || {},
+        excludedFromTaste: s.excludedFromTaste || {},
+        hiddenSongs: s.hiddenSongs || {}, hiddenArtists: s.hiddenArtists || {},
+        downloads: s.downloads || {}, pin: s.pin || '',
+        privateSession: !!s.privateSession,
+        recentSearches: (s.recentSearches || []).slice(0, 8),
+        listSort: s.listSort || 'default', listLayout: s.listLayout || '',
+        eqBands: s.eqBands || [0, 0, 0, 0, 0],
+        playbackSpeed: s.playbackSpeed || 1,
+        songFlags: s.songFlags || {}
       };
+      // Payload guard: 512 KB cap. History and queue are droppable (they
+      // regrow from use); playlists, favorites and the rest are NEVER
+      // cut — cutting them silently would delete the user's library
+      // from the server. If the doc is still over the cap with only
+      // those left, fail closed (the server keeps its copy, local stays
+      // dirty) and say so, instead of pushing a cut doc.
       var MAX_SYNC_BYTES = 512 * 1024;
+      var dropped = [];
       while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.history.length) {
         doc.history = doc.history.slice(0, Math.floor(doc.history.length / 2));
       }
-      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.playlists.length > 1) {
-        doc.playlists = doc.playlists.slice(0, Math.floor(doc.playlists.length / 2));
-      }
+      if (doc.history.length < (s.history || []).length) dropped.push('history');
       // Stream H: last resort only (a 200-item queue is ~3 KB) — halve
       // the queue before the push can blow up the row.
-      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.queue.length > 1) {
+      while (JSON.stringify(doc).length > MAX_SYNC_BYTES && doc.queue.length) {
         doc.queue = doc.queue.slice(0, Math.floor(doc.queue.length / 2));
       }
+      if (doc.queue.length < (s.queue || []).length) dropped.push('queue');
+      if (JSON.stringify(doc).length > MAX_SYNC_BYTES) {
+        return { error: 'Sync library too large to upload' };
+      }
       return self._req('POST', '/rest/v1/sync_docs?on_conflict=user_id',
-        { user_id: uid, data: doc }, 'resolution=merge-duplicates');
+        { user_id: uid, data: doc }, 'resolution=merge-duplicates')
+        .then(function (r) {
+          if (r && r.error) return r;
+          if (dropped.length) return { ok: true, dropped: dropped.join('+') };
+          return r;
+        });
     });
   };
 
@@ -381,10 +410,15 @@
       self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order'),
       self._req('GET', '/rest/v1/app_settings?key=in.(banner_text,banner_active,require_login)&select=key,value')
     ]).then(function (res) {
-      // A failed request comes back as {error:...} — treat it as an empty list.
-      function arr(x) { return Array.isArray(x) ? x : []; }
-      var songs = arr(res[0]), hs = arr(res[1]), ha = arr(res[2]),
-        le = arr(res[3]), cur = arr(res[4]), st = arr(res[5]);
+      // v1.35 (#8): a failed request must fail the WHOLE overlay (like
+      // adminUsers already does) — the old code treated a failure as an
+      // empty list, so one flaky fetch wiped the local curated playlists,
+      // banner and hidden maps and flipped Require Login off.
+      for (var i = 0; i < res.length; i++) {
+        if (!res[i] || res[i].error || !Array.isArray(res[i])) return null;
+      }
+      var songs = res[0], hs = res[1], ha = res[2],
+        le = res[3], cur = res[4], st = res[5];
       var hiddenSongs = {}, hiddenArtists = {}, editedLyrics = {};
       hs.forEach(function (r) { if (r.video_id) hiddenSongs[r.video_id] = true; });
       ha.forEach(function (r) { if (r.name_norm) hiddenArtists[r.name_norm] = true; });
