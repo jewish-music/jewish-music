@@ -214,6 +214,9 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .drawer-acct{display:flex;align-items:center;gap:14px;padding:10px 12px 18px;cursor:pointer}
 .drawer-acct .d-ic{width:44px;height:44px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .drawer-acct .d-ic svg{width:26px;height:26px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* jm-v186: the drawer account circle shows the first initial of the
+   signed-in name (gold letter), not the generic person icon. */
+.drawer-acct .d-ic.initial{font-size:22px;font-weight:800;color:var(--accent-bright)}
 .drawer-acct .d-mid{display:flex;flex-direction:column;min-width:0}
 .drawer-acct .d-t{font-size:19px;font-weight:700}
 .drawer-acct .d-s{font-size:13.5px;color:var(--muted);margin-top:2px}
