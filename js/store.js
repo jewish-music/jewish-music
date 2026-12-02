@@ -5,6 +5,17 @@
   var KEY = 'jm-store-v1';
   var BAK_KEY = 'jm-store-v1.bak'; // last good copy — recovery if KEY is torn/corrupt
 
+  // Playlist ids: 'pl_' + Date.now().toString(36) collides when two
+  // playlists are created in the same millisecond — a bulk import /
+  // restore made the second playlist read/write as the first (audit A).
+  // A per-process counter + random suffix keeps ids unique even in one
+  // millisecond, and the id stays URL-safe (playlist ids go in routes).
+  var _plSeq = 0;
+  function newPlaylistId() {
+    _plSeq += 1;
+    return 'pl_' + Date.now().toString(36) + '_' + _plSeq.toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
   // Keys set through the store that are not in DEFAULTS (kept, with their
   // expected type, so a stored null cannot break boot).
   var EXTRA_TYPES = { deviceId: 'string', listLayout: 'string', songFlags: 'map' };
@@ -236,7 +247,7 @@
 
   // --- playlists (unlimited) ---
   Store.prototype.createPlaylist = function (name) {
-    var p = { id: 'pl_' + Date.now().toString(36), name: name || 'New playlist', songs: [], created: Date.now() };
+    var p = { id: newPlaylistId(), name: name || 'New playlist', songs: [], created: Date.now() };
     this.data.playlists.push(p); this.save(); return p;
   };
   Store.prototype.renamePlaylist = function (id, name) {
@@ -267,7 +278,7 @@
     var added = 0;
     list.forEach(function (p) {
       if (!p || !p.name) return;
-      var np = { id: 'pl_' + Date.now().toString(36) + added, name: p.name, songs: (p.songs || []).filter(Boolean), created: Date.now() };
+      var np = { id: newPlaylistId(), name: p.name, songs: (p.songs || []).filter(Boolean), created: Date.now() };
       this.data.playlists.push(np); added++;
     }.bind(this));
     this.save(); return added;
