@@ -548,6 +548,10 @@
 
   App.render = function () {
     var p = parseHash();
+    // jm-v204: the effective Acapella Only is re-checked on every render,
+    // so the Sefira / Three Weeks mode switches on or off by itself when
+    // the date changes — no restart needed. Cheap (pure date math).
+    try { if (App.store && App.catalog) App.catalog.acapellaOnly = App.store.acapellaEffective(); } catch (e) {}
     // Admin lives ONLY in the separate JM Admin app (admin.html sets
     // window.JM_ADMIN_APP). The regular app has no admin panel at all —
     // an #/admin link there goes Home.
@@ -1761,6 +1765,10 @@
      sign-in lives in the drawer. The bell opens the notifications
      inbox (receive-only — he does not send from it). */
   function homeTopHTML() {
+    // jm-v204: the logo path is relative to the app root — the old
+    // relative "icons/…" broke when the page is /admin/index.html
+    // (it resolved to /admin/icons/…, which does not exist).
+    var _logoBase = (location.pathname || '').indexOf('/admin/') !== -1 ? '../' : '';
     var h = '<div class="home-top">' +
       '<div class="home-head">' +
       // v1.24: OUR app icon — the black-and-gold JM headphones icon (his
@@ -1768,7 +1776,7 @@
       // jm-v199: width/height on the tag itself, so the 512px icon can
       // never blow up to full size if the CSS is stale or fails to load
       // (that is the giant logo in his screenshot).
-      '<img class="home-logo" src="icons/icon-512.png" width="40" height="40" alt="Jewish Music">' +
+      '<img class="home-logo" src="' + _logoBase + 'icons/icon-512.png" width="40" height="40" alt="Jewish Music">' +
       '<span class="home-title">Jewish Music</span>' +
       '<button class="home-icbtn" data-action="open-notifications" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="notif-dot" id="notif-dot" style="display:none"></span></button>' +
       '<button class="home-icbtn" data-nav="search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></button>' +
@@ -1788,12 +1796,20 @@
   function mixCardLarge(m, c, tag) {
     var songs = (m.songs || []).map(function (id) { return c.songById(id); }).filter(Boolean);
     var cover = songs.length ? thumb(songs[0]) : '';
+    // jm-v204: the song count in gold in front of the subtitle, e.g.
+    // "20 songs · Because you listen to 8th Day". A subtitle that
+    // already starts with its own count ("12 songs you loved") is left
+    // as it is, never doubled.
+    var _n = (m.songs || []).length;
+    var _sub = m.sub || (_n + ' songs');
+    var _subHTML = /^\d+\s+songs?\b/.test(_sub) ? esc(_sub) :
+      '<span class="mix-count">' + _n + ' song' + (_n === 1 ? '' : 's') + '</span> · ' + esc(_sub);
     return '<div class="mixcard-lg" data-nav="list/mix/' + esc(m.id) + '" style="cursor:pointer">' +
       (cover ? '<img loading="lazy" src="' + esc(cover) + '" alt="">' : '<span class="mixcard-lg-empty">♪</span>') +
       '<span class="mix-scrim"></span>' +
       '<span class="mix-tag">' + esc(tag || 'FOR YOU') + '</span>' +
       '<button class="mix-play" data-action="play-mix" data-mix="' + esc(m.id) + '" aria-label="Play">▶</button>' +
-      '<span class="mix-txt"><span class="t">' + esc(m.title) + '</span><span class="s">' + esc(m.sub || ((m.songs || []).length + ' songs')) + '</span></span></div>';
+      '<span class="mix-txt"><span class="t">' + esc(m.title) + '</span><span class="s">' + _subHTML + '</span></span></div>';
   }
 
   // v1.24 (Task J): Update banner on Home. It shows ONLY when a newer
@@ -1900,12 +1916,17 @@
     // instead of showing half-cut. The Genres heading is dropped —
     // the chips are the tabs, each one opens its genre. Order is
     // GENRE_ORDER; 'Hasidic' is shown as 'Chasidish'.
+    // jm-v204: the genre row has its → arrow back — it was dropped in
+    // jm-v191 when the chips moved into the sticky header. It opens the
+    // Genres page (all tiles + counts), like the arrows on Recently
+    // Played and Singers. The chips themselves are unchanged (no counts).
     var genreChips = GENRE_ORDER.slice();
     h += '<div class="home-sticky">' + homeTopHTML() +
-      '<div class="catchips home-catchips">' +
+      '<div class="home-genre-row"><div class="catchips home-catchips">' +
       genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' +
+      '<button class="arrow genre-arrow" data-nav="list/genres" aria-label="All genres">' + arrowSvg('right') + '</button></div></div>';
     // jm-v201: the greeting and Smart Mixes are ONE section now (his call:
     // two sections made Home slower to load — one section, one render).
     // The heading carries the time-of-day greeting, and the mixes that
@@ -2499,6 +2520,9 @@
     return '<div class="statgrid">' +
       '<button class="stat" data-nav="favorites"><span class="n">' + heartSvg(true, 20) + ' ' + favCount + '</span><span class="l" style="display:block">Favorites</span></button>' +
       '<button class="stat" data-nav="playlists"><span class="n">▤ ' + plCount + '</span><span class="l" style="display:block">Playlists</span></button>' +
+      // jm-v204: Import a playlist lives in Library too (the Playlists
+      // screen already links it) — paste "Artist - Song", one per line.
+      '<button class="stat" data-nav="import"><span class="n">＋</span><span class="l" style="display:block">Import a playlist</span></button>' +
       '<button class="stat" data-nav="downloads"><span class="n">⬇ ' + dlCount + '</span><span class="l" style="display:block">Downloads</span></button>' +
       '<button class="stat" data-nav="activity"><span class="n">◷</span><span class="l" style="display:block">Activity</span></button>' +
       '<button class="stat" data-nav="year"><span class="n">📅 ' + new Date().getFullYear() + '</span><span class="l" style="display:block">Your Year</span></button>' +
@@ -2531,7 +2555,13 @@
   // songs/artists and Acapella Only (via catalog.search).
   Screens.import = function () {
     return '<h2 style="font-size:22px;margin:6px 0 4px">Import a playlist</h2>' +
-      '<p style="color:var(--muted);line-height:1.5;margin-bottom:12px">Paste YouTube links or song titles, one per line — or pick an .m3u playlist file. Songs are matched against the catalog.</p>' +
+      '<div style="color:var(--muted);line-height:1.7;margin-bottom:12px">' +
+      '<b style="color:var(--text)">How it works:</b><br>' +
+      '1. Write your list, one song per line, like this: <b style="color:var(--text)">Artist - Song</b><br>' +
+      '2. Paste it in the box below and tap <b style="color:var(--text)">Match songs</b>.<br>' +
+      '3. Songs found in the catalog are listed. Ones not found are listed too, so you can fix the spelling and try again.<br>' +
+      '4. Tap <b style="color:var(--text)">Create playlist</b> to save the matched songs as a playlist.<br>' +
+      'YouTube links work too, one per line. A screenshot can’t be read — paste the text instead.</div>' +
       '<label class="fl">Playlist name</label><input id="import-name" class="txt" placeholder="Imported playlist">' +
       '<label class="fl">YouTube links or song titles (one per line)</label>' +
       '<textarea id="import-lines" class="txt" rows="8" style="min-height:140px" placeholder="https://www.youtube.com/watch?v=…\nMordechai Shapiro - Hamelech\n…"></textarea>' +
@@ -3379,6 +3409,15 @@
     // in applySetting) — this row only toggles it, the logic is untouched.
     var kf = '';
     kf += row('Sefira / Acapella Only', 'Show vocal &amp; acapella tracks only', toggleHTML('acapellaOnly', st.get('acapellaOnly')));
+    // jm-v204: automatic Sefira / Three Weeks mode — Acapella Only turns
+    // on by itself on those dates (16 Nisan to 5 Sivan, 17 Tammuz to 9
+    // Av). The row says so while it is on. The manual switch above still
+    // works — turning it on always turns the filter on.
+    var _sefiraName = null;
+    try { _sefiraName = (window.HebrewCal && st.get('autoSefira') !== false) ? HebrewCal.sefiraName(new Date()) : null; } catch (e) {}
+    kf += row('Sefirat HaOmer &amp; Three Weeks mode',
+      _sefiraName ? 'On now — Acapella Only is on for ' + _sefiraName : 'Acapella Only turns on by itself from 16 Nisan to 5 Sivan and from 17 Tammuz to 9 Av',
+      toggleHTML('autoSefira', st.get('autoSefira') !== false));
     kf += row('Women &amp; Mixed Voices' + (al.womenVoices ? lockBadge() : ''),
       (st.get('voiceFilter') === 'hide-women' ? 'Hidden — women’s artists and songs are not shown' : 'Shown') +
       (al.womenVoices ? ' — locked by the admin' : (st.get('pinLockVoices') && st.get('pin') ? ' — PIN protected' : '')),
@@ -4515,7 +4554,7 @@
     keepAwake: 'Keep Screen Awake', volumeLeveling: 'Volume leveling',
     gapless: 'Gapless playback', monoAudio: 'Mono audio',
     autoPauseDisconnect: 'Auto-pause on disconnect',
-    acapellaOnly: 'Acapella Only', blockVideos: 'Block Videos',
+    acapellaOnly: 'Acapella Only', autoSefira: 'Sefirat HaOmer & Three Weeks mode', blockVideos: 'Block Videos',
     offlineOnly: 'Offline-only mode', wifiOnlyDownloads: 'Wi-Fi-only downloads',
     requireLogin: 'Require Login', eqEnabled: 'Equalizer',
     pinLockVoices: "Women's voices PIN lock", pinLockVideos: 'Block Videos PIN lock',
@@ -4541,8 +4580,10 @@
     if (key === 'offlineOnly' || key === 'blockVideos') App.render();
     // v1.16: Acapella Only actually filters now (catalog flag + re-render).
     // It used to be stored and pushed to native, where nothing read it.
-    if (key === 'acapellaOnly') {
-      App.catalog.acapellaOnly = checked;
+    // jm-v204: the flag is the EFFECTIVE value — the manual switch, or
+    // the automatic Sefira / Three Weeks mode when those dates are on.
+    if (key === 'acapellaOnly' || key === 'autoSefira') {
+      App.catalog.acapellaOnly = App.store.acapellaEffective();
       App.render();
     }
     // The Require Login toggle is the admin's global setting — sync it to the backend.
@@ -4934,8 +4975,9 @@
       } catch (e) {}
       // v1.16: apply the stored Acapella filter to the catalog (the
       // toggle used to be a dead switch) and the admin's per-user locks
-      // for a restored sign-in.
-      App.catalog.acapellaOnly = !!App.store.get('acapellaOnly');
+      // for a restored sign-in. jm-v204: the effective value includes
+      // the automatic Sefira / Three Weeks mode.
+      App.catalog.acapellaOnly = App.store.acapellaEffective();
       if (App.store.get('user')) App.applyUserLocks();
       // v1.16: push the car library so Android Auto shows real songs
       // even before anything has played (native shows the queue when
