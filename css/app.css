@@ -106,7 +106,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 110px;
 .banner b{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--pink);margin-bottom:4px}
 
 /* ---------- sections / rows ---------- */
-.sec{margin:6px 0 22px}
+.sec{margin:6px 0 22px;content-visibility:auto;contain-intrinsic-size:auto 420px}
 .sec-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .sec-head h2{font-size:21px;font-weight:700}
 .sec-head .arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;line-height:1}
@@ -417,7 +417,7 @@ input[type="search"]::-ms-clear{display:none}
 #pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:280px;margin:16px auto 0}
 #pinpad button{background:var(--card2);border-radius:50%;width:72px;height:72px;font-size:22px;font-weight:700;margin:0 auto}
 #yt-holder{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
-.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;content-visibility:auto;contain-intrinsic-size:auto 600px}
 .grid2>*{min-width:0}
 @media(min-width:700px){.grid2{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .statgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
@@ -452,7 +452,7 @@ input[type="search"]::-ms-clear{display:none}
 /* jm-v191: sticky home header + genre tab row (his video: the tab row
    was half-clipped under the header). One solid block, so content
    scrolling under it disappears cleanly instead of showing half-cut. */
-.home-sticky{position:sticky;top:0;z-index:20;background:var(--bg);padding-bottom:2px}
+.home-sticky{position:sticky;top:0;z-index:20;background:var(--bg);padding-bottom:2px;transform:translateZ(0)}
 .home-sticky .home-top{margin:0}
 .home-sticky .catchips{padding-bottom:8px}
 .home-head{display:flex;align-items:center;gap:8px;padding:6px 0 12px}
