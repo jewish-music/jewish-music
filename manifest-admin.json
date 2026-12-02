@@ -18,6 +18,7 @@
   ],
   "name": "JM Admin",
   "short_name": "JM Admin",
-  "start_url": "admin.html",
+  "start_url": "/jewish-music/admin/",
+  "scope": "/jewish-music/admin/",
   "theme_color": "#171210"
 }
