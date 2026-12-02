@@ -518,6 +518,11 @@
   // Stream A (sort / multi-select): transient selection state — never persisted.
   App._selectMode = false;
   App._selected = {}; // videoId -> true, only while select mode is on
+  // jm-v195: Singers page state — transient, never persisted.
+  App._singersSort = 'az'; // 'az' | 'za'
+  App._singersShown = 60; // first 60 singers, "Show more" loads 60 more
+  App._singerSelectMode = false;
+  App._selectedSingers = {}; // artistId -> true, only while select mode is on
 
   function saveScroll() {
     var main = $('#screen');
@@ -647,7 +652,13 @@
     }
     // Stream A: navigating to a different screen ends select mode
     // (selection is transient); a re-render of the same screen keeps it.
-    if (key !== App._currentKey) { App._selectMode = false; App._selected = {}; }
+    if (key !== App._currentKey) {
+      App._selectMode = false; App._selected = {};
+      // jm-v195: singer select mode is transient too; reopening the
+      // Singers page starts at the first 60 again.
+      App._singerSelectMode = false; App._selectedSingers = {};
+      App._singersShown = 60;
+    }
     main.innerHTML = fn(p.arg);
     renderSelBar();
     // Back restores the saved position; forward (and first load) starts at the top.
@@ -726,6 +737,7 @@
       if (sinp) {
         sinp.addEventListener('input', function () {
           App.singersQ = sinp.value;
+          App._singersShown = 60; // a new search starts at the first 60
           var sres = $('#singers-results');
           if (sres) sres.innerHTML = singersResultsHTML();
         });
@@ -782,7 +794,18 @@
       }
       return;
     }
-    if (t.dataset.singer) { hideSheet(); App.go('singer/' + encodeURIComponent(t.dataset.singer)); return; }
+    if (t.dataset.singer) {
+      // jm-v195: in singer select mode a tap toggles the singer, it
+      // does NOT open the singer page.
+      if (App._singerSelectMode) {
+        e.preventDefault();
+        var sid = t.dataset.singer;
+        if (App._selectedSingers[sid]) delete App._selectedSingers[sid]; else App._selectedSingers[sid] = true;
+        var sr4 = $('#singers-results'); if (sr4) sr4.innerHTML = singersResultsHTML();
+        return;
+      }
+      hideSheet(); App.go('singer/' + encodeURIComponent(t.dataset.singer)); return;
+    }
     if (t.dataset.album) { hideSheet(); var av = t.dataset.album, sl = av.indexOf('/'); App.go('album/' + encodeURIComponent(av.slice(0, sl)) + '/' + encodeURIComponent(av.slice(sl + 1))); return; }
     if (t.dataset.fav) {
       e.stopPropagation();
@@ -2025,11 +2048,14 @@
       // div so typing / switching layout doesn't re-render the whole page.
       var lay = App.singersLayout || 'grid';
       // v1.22: type="text" (not "search") — same double-x fix as the main search.
+      // jm-v195: the two big Grid/List boxes are gone — the same three
+      // small buttons as list pages (Sort / Select / List) sit here.
       html = '<div class="searchbar">🔍<input id="singers-input" type="text" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
         '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
-        '<div class="layout-toggle">' +
-        '<button class="lt-btn' + (lay === 'grid' ? ' on' : '') + '" data-action="singers-layout" data-layout="grid" aria-label="Grid view"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>' +
-        '<button class="lt-btn' + (lay === 'list' ? ' on' : '') + '" data-action="singers-layout" data-layout="list" aria-label="List view"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">' +
+        '<button class="btn-outline" data-action="singers-sort" style="padding:6px 12px;font-size:12px">⇅ ' + (App._singersSort === 'za' ? 'Z–A' : 'A–Z') + '</button>' +
+        '<button class="btn-outline" data-action="toggle-singer-select" style="padding:6px 12px;font-size:12px">' + (App._singerSelectMode ? '✕ Done' : '✓ Select') + '</button>' +
+        '<button class="btn-outline" data-action="toggle-singers-layout" style="padding:6px 12px;font-size:12px">' + (lay === 'grid' ? '☰ List' : '⊞ Grid') + '</button>' +
         '</div>' +
         '<div id="singers-results">' + singersResultsHTML() + '</div>';
     } else if (kind === 'albums') {
@@ -2213,23 +2239,44 @@
   // v1.18: the Singers page results. Grid = 3 columns of circular artist
   // images + names; list = alphabetical with letter headers, small image
   // + name + ⋮ menu. Filters by the search box as you type.
+  // jm-v195: Singers page — the two big Grid/List boxes are replaced by
+  // three small buttons (Sort / Select / List), and the page no longer
+  // renders all 514 singers at once (that is what made opening it slow).
+  // It shows the first 60 and loads 60 more per "Show more" tap.
   function singersResultsHTML() {
     var q = (App.singersQ || '').trim().toLowerCase();
     var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'));
     if (q) artists = artists.filter(function (a) { return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q) !== -1; });
+    if (App._singersSort === 'za') artists = artists.slice().reverse();
     if (!artists.length) return '<div class="empty">No singers found' + (q ? ' for “' + esc(App.singersQ) + '”' : '') + '.</div>';
-    if ((App.singersLayout || 'grid') === 'grid') {
-      return '<div class="singers-grid">' + artists.map(function (a) {
-        return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
-      }).join('') + '</div>';
+    var shown = Math.min(App._singersShown || 60, artists.length);
+    var list = artists.slice(0, shown);
+    var selMode = !!App._singerSelectMode;
+    function sgCheck(id) {
+      if (!selMode) return '';
+      var on = !!App._selectedSingers[id];
+      return '<span class="selbox' + (on ? ' on' : '') + '" style="position:absolute;top:6px;left:6px;z-index:2">' + (on ? '✓' : '') + '</span>';
     }
-    var h = '', cur = '';
-    artists.forEach(function (a) {
-      var L = (a.n || '?').trim().charAt(0).toUpperCase();
-      if (!/[A-Z]/.test(L)) L = '#';
-      if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
-      h += '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
-    });
+    var h = '';
+    if ((App.singersLayout || 'grid') === 'grid') {
+      h = '<div class="singers-grid">' + list.map(function (a) {
+        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+      }).join('') + '</div>';
+    } else {
+      var cur = '';
+      list.forEach(function (a) {
+        var L = (a.n || '?').trim().charAt(0).toUpperCase();
+        if (!/[A-Z]/.test(L)) L = '#';
+        if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
+        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
+      });
+    }
+    if (shown < artists.length) {
+      h += '<button class="btn block" data-action="show-more-singers" style="margin-top:12px">Show more (' + (artists.length - shown) + ' more)</button>';
+    }
+    if (selMode) {
+      h += '<div id="singers-selbar" style="position:sticky;bottom:0;background:var(--card2);border-radius:14px;padding:10px 12px;margin-top:12px;display:flex;gap:8px;align-items:center;justify-content:space-between;z-index:5"><span id="singers-sel-count">' + Object.keys(App._selectedSingers).length + ' selected</span><span style="display:flex;gap:8px"><button class="btn-gold" data-action="play-selected-singers">▶ Play</button><button class="btn-outline" data-action="toggle-singer-select">✕ Done</button></span></div>';
+    }
     return h;
   }
 
@@ -3721,12 +3768,34 @@
       var sr = $('#singers-results'); if (sr) sr.innerHTML = singersResultsHTML();
       return;
     }
-    if (a === 'singers-layout') {
-      App.singersLayout = d.layout === 'list' ? 'list' : 'grid';
-      var sr2 = $('#singers-results'); if (sr2) sr2.innerHTML = singersResultsHTML();
-      document.querySelectorAll('.lt-btn').forEach(function (b) {
-        b.classList.toggle('on', b.dataset.layout === App.singersLayout);
-      });
+    // jm-v195: the three small Singers buttons (Sort / Select / List).
+    if (a === 'singers-sort') {
+      App._singersSort = App._singersSort === 'za' ? 'az' : 'za';
+      App._singersShown = 60;
+      App.render(); return;
+    }
+    if (a === 'toggle-singer-select') {
+      App._singerSelectMode = !App._singerSelectMode;
+      if (!App._singerSelectMode) App._selectedSingers = {};
+      App.render(); return;
+    }
+    if (a === 'toggle-singers-layout') {
+      App.singersLayout = App.singersLayout === 'list' ? 'grid' : 'list';
+      App.render(); return;
+    }
+    if (a === 'show-more-singers') {
+      App._singersShown = (App._singersShown || 60) + 60;
+      var sr3 = $('#singers-results'); if (sr3) sr3.innerHTML = singersResultsHTML();
+      return;
+    }
+    if (a === 'play-selected-singers') {
+      var ids = Object.keys(App._selectedSingers || {});
+      if (!ids.length) { toast('Select one or more singers first'); return; }
+      var songs = App.catalog.songs.filter(function (s) { return App._selectedSingers[s.artistId]; });
+      if (!songs.length) { toast('No songs for the selected singers'); return; }
+      App._singerSelectMode = false; App._selectedSingers = {};
+      App.player.playSong(songs[0], songs);
+      toast(ids.length + (ids.length === 1 ? ' singer' : ' singers') + ' — playing ' + songs.length + ' songs');
       return;
     }
     // v1.18: play an artist's songs from the ⋮ menu on the Singers page.
