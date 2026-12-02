@@ -360,7 +360,7 @@
   // Stream A: sort + multi-select, next to the layout toggle. Sort is
   // display-only (the stored list order never changes) and the preference
   // lives in the store key listSort.
-  var SORT_LABELS = { 'default': 'Sort', title: 'Title', singer: 'Singer', newest: 'Newest', longest: 'Longest' };
+  var SORT_LABELS = { 'default': 'Sort', title: 'Title', singer: 'Singer', newest: 'Newest', oldest: 'Oldest', longest: 'Longest' };
   function sortLabel() { return SORT_LABELS[App.store.get('listSort') || 'default'] || 'Sort'; }
   function sortBtn() {
     return '<button class="btn-outline" data-action="sort-menu" style="padding:6px 12px;font-size:12px">⇅ ' + esc(sortLabel()) + '</button>';
@@ -383,12 +383,13 @@
     if (mode === 'title') arr.sort(function (a, b) { return (a.title || '').localeCompare(b.title || ''); });
     else if (mode === 'singer') arr.sort(function (a, b) { return ((a.artist || '') + (a.title || '')).localeCompare((b.artist || '') + (b.title || '')); });
     else if (mode === 'newest') arr.sort(function (a, b) { return (b.year || 0) - (a.year || 0) || (a.title || '').localeCompare(b.title || ''); });
+    else if (mode === 'oldest') arr.sort(function (a, b) { return (a.year || 0) - (b.year || 0) || (a.title || '').localeCompare(b.title || ''); });
     else if (mode === 'longest') arr.sort(function (a, b) { return (b.duration || 0) - (a.duration || 0); });
     return arr;
   }
   function openSortMenu() {
     var cur = App.store.get('listSort') || 'default';
-    var opts = [['default', 'Default order'], ['title', 'Title A–Z'], ['singer', 'Singer A–Z'], ['newest', 'Newest first'], ['longest', 'Longest first']];
+    var opts = [['default', 'Default order'], ['title', 'Title A–Z'], ['singer', 'Singer A–Z'], ['newest', 'Newest first'], ['oldest', 'Oldest first'], ['longest', 'Longest first']];
     showSheet('<h3 style="margin-bottom:10px">Sort songs</h3>' + opts.map(function (o) {
       return '<button class="setrow" data-action="set-sort" data-sort="' + o[0] + '"><span class="mid"><span class="t">' + (cur === o[0] ? '● ' : '○ ') + esc(o[1]) + '</span></span></button>';
     }).join(''));
@@ -1774,7 +1775,8 @@
   function homeVideoHTML() {
     var c = App.catalog, vf = App.store.get('voiceFilter');
     var st = App.store;
-    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024 && App.catalog.realVideos.has(s.videoId); }).slice(0, 30);
+    // jm-v172: Videos from ALL years (not just 2024+), newest first.
+    var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return App.catalog.realVideos.has(s.videoId); }).sort(function (a, b) { return (b.year || 0) - (a.year || 0); }).slice(0, 30);
     App._lastList = vids;
     // Top Video Artists: the artists with the most videos in the catalog.
     var byArtist = {};
@@ -1844,7 +1846,16 @@
       }
     } else if (kind === 'quickpicks' || kind === 'latest') {
       title = kind === 'quickpicks' ? 'Quick Picks' : 'Latest Releases';
-      var list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
+      // jm-v172: 'latest' spans ALL years. Quick Picks stays a short newest mix.
+      var list;
+      if (kind === 'latest') {
+        var allSongs = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+        allSongs.sort(function (a, b) { return (b.year || 0) - (a.year || 0) || (a.artist + a.title).localeCompare(b.artist + b.title); });
+        setList(allSongs);
+        list = applyListSort(allSongs).slice(0, 300);
+      } else {
+        list = c.latestReleases(60, vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')); setList(list);
+      }
       html = list.length ? playAllBtn('▶ Play All') + listToolsHTML() + songListHTML(list, list, { showFav: true }) : '<div class="empty">No songs here yet.</div>';
     } else if (kind === 'singers') {
       title = 'Singers';
@@ -1869,7 +1880,9 @@
       }).join('') + '</div>';
     } else if (kind === 'videos' || kind === 'featured') {
       title = kind === 'featured' ? 'Featured Videos' : 'Latest Video Releases';
-      var vids = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return s.year >= 2024 && App.catalog.realVideos.has(s.videoId); }).slice(0, 60); setList(vids);
+      // jm-v172: total real videos (all years) for the header; render the newest 60.
+      var vidsAll = c.visibleSongs(vf, App.store.get('hiddenSongs'), App.store.get('hiddenArtists')).filter(function (s) { return App.catalog.realVideos.has(s.videoId); }).sort(function (a, b) { return (b.year || 0) - (a.year || 0); });
+      var vids = vidsAll.slice(0, 60); setList(vidsAll);
       // Tab's list page: detail-hero header (square thumb + title + Play /
       // Shuffle) + rows, with a layout switch to the card grid. The layout
       // choice is global (listLayout in the store) so it applies everywhere.
@@ -1879,7 +1892,7 @@
         '<img src="' + esc(vHero) + '" alt="">' +
         '<div style="flex:1;min-width:0">' +
         '<h2>' + esc(title) + '</h2>' +
-        '<p>Music videos • ' + vids.length + ' songs</p>' +
+        '<p>Music videos • ' + vidsAll.length + ' songs</p>' +
         '<div class="hero-btns">' +
         '<button class="btn-gold" data-action="play-all">▶ Play</button>' +
         '<button class="btn-outline" data-action="shuffle-list">⇄ Shuffle</button>' +
