@@ -479,11 +479,22 @@ input[type="search"]::-ms-clear{display:none}
    the right end of the sticky header, opens the Genres page. Same look
    as the section arrows (.sec-head .arrow). */
 .home-genre-row{display:flex;align-items:flex-start;gap:8px}
-.home-genre-row .catchips{flex:1 1 auto;min-width:0}
+/* jm-v205: right-edge fade on the genre chips so a half-visible chip
+   fades out instead of a hard cut before the → arrow, plus a little
+   right padding so chips don't butt against the arrow. Arrow, chips
+   and header layout are unchanged. */
+.home-genre-row .catchips{flex:1 1 auto;min-width:0;padding-right:16px;
+  -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);
+  mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .genre-arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);
   color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;
   flex-shrink:0;padding:0;line-height:1;margin-top:4px}
 .genre-arrow svg{width:16px;height:16px;display:block}
+/* jm-v205: boot logo (see index.html) — full #screen cover, logo centered.
+   z-index 5: above the empty screen, below the drawer (80), minipill (50)
+   and sidebar (60), so it never covers them. */
+#boot-logo{position:absolute;inset:0;z-index:5;background:#0f0f0f;display:flex;align-items:center;justify-content:center}
+#boot-logo img{width:160px;height:160px;object-fit:contain}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
