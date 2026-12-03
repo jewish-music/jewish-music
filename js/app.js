@@ -5012,7 +5012,16 @@
     // restore are untouched.
     if (screen) screen.addEventListener('scroll', function (e) {
       var t = e.target;
-      if (t && t.matches && t.matches('.row-x, .chips, .catchips, .qp-grid')) updateRowFade(t);
+      if (t && t.matches && t.matches('.row-x, .chips, .catchips, .qp-grid')) {
+        // jm-v210: the fade shows ONLY while the row is actually being
+        // scrolled — at rest the cards are fully clear. 'scrolling' goes
+        // on with every scroll event and comes off ~200ms after the last
+        // one; the mask CSS only applies while it is on.
+        t.classList.add('scrolling');
+        updateRowFade(t);
+        clearTimeout(t._fadeTimer);
+        t._fadeTimer = setTimeout(function () { t.classList.remove('scrolling'); }, 200);
+      }
     }, { capture: true, passive: true });
     // jm-v209: re-check the row edge fades when the viewport changes size
     // (e.g. rotating the phone) — a row that fitted may start to overflow,
