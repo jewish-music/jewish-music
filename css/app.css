@@ -502,7 +502,7 @@ input[type="search"]::-ms-clear{display:none}
    the icon artwork already has transparent rounded corners, the
    border-radius makes it explicit. */
 #boot-logo{position:absolute;inset:0;z-index:5;background:#0f0f0f;display:flex;align-items:center;justify-content:center}
-#boot-logo img{width:120px;height:120px;object-fit:contain;border-radius:24px}
+#boot-logo img{width:160px;height:160px;object-fit:contain;border-radius:24px}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
