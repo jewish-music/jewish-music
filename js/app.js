@@ -1501,7 +1501,14 @@
       var next = App.player.repeat === 'off' ? 'all' : 'off';
       App.player.setRepeat(next); var _rb = document.querySelector('[data-action="toggle-repeat"]'); if (_rb) { _rb.classList.toggle('on', next !== 'off'); _rb.innerHTML = '↻'; } return;
     }
-    if (action === 'toggle-mode') { if (App.store.get('blockVideos')) { toast('Videos are blocked'); return; } App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return; }
+    if (action === 'toggle-mode') {
+      if (App.store.get('blockVideos')) { toast('Videos are blocked'); return; }
+      // jm-v205: don't switch into video mode for a song with no real video.
+      // Switching back to audio is always allowed (a video queue can land
+      // on a song with no video — the Audio button must still get you out).
+      if (App.player.mode === 'audio' && !hasRealVideo(App.player.current)) { toast('No video for this song'); return; }
+      App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return;
+    }
     if (action === 'toggle-play') { App.player.toggle(); App.renderNowPlaying(); return; }
     // Stream D: thumbs up / down on Now Playing. Tap again to clear.
     // Like boosts the artist/genre in future mixes, dislike hides the
@@ -3045,6 +3052,12 @@
     return '<div id="np-root">' + nowPlayingHTML() + '</div>';
   };
 
+  // jm-v205: a song has a real video only if its videoId is in the
+  // real-videos list (verified YouTube Music Videos + non-Topic uploader).
+  function hasRealVideo(song) {
+    return !!(song && App.catalog && App.catalog.realVideos && App.catalog.realVideos.has(song.videoId));
+  }
+
   function nowPlayingHTML() {
     var p = App.player, song = p.current;
     var isVideo = p.mode === 'video';
@@ -3062,9 +3075,12 @@
       '<div class="np-dtap" id="np-dtap"></div>' +
       // Block Videos means audio only: no Audio/Video switch while
       // listening, so the Video button can't be reached at all.
+      // jm-v205: the Video button only appears when this song actually
+      // has a real video — otherwise only the Audio button shows, so
+      // the toggle can't offer a video that doesn't exist.
       (st.get('blockVideos') ? '' :
       '<div class="avtoggle"><button class="' + (!isVideo ? 'on' : '') + '" data-action="toggle-mode">♪ Audio</button>' +
-      '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button></div>') +
+      (hasRealVideo(song) ? '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button>' : '') + '</div>') +
       '<button class="qbadge" data-action="show-quality">⚙ ' + esc((p.store.get('videoQuality') || 'auto')) + '</button>' +
       '<button class="fsbtn" data-action="fullscreen" aria-label="Full screen">⛶</button></div>' +
       '<div class="np-title"><div class="tt"><h2>' + esc(song.title) + (App.store.get('privateSession') ? ' <span class="pill" style="border:1px solid var(--accent);color:var(--accent)">🔒 Private</span>' : '') + '</h2><div class="ar">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
