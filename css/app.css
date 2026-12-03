@@ -233,11 +233,11 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 .drawer-item.on{background:var(--accent-dim);color:var(--accent-bright)}
 
 /* ---------- back-to-top (v1.18) ---------- */
-#totop{position:absolute;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;
+#totop{position:absolute;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;
   background:var(--card2);border:1.5px solid var(--card3);display:none;align-items:center;justify-content:center;z-index:60;
-  box-shadow:0 6px 20px rgba(0,0,0,.45);color:var(--text)}
+  box-shadow:0 6px 20px rgba(0,0,0,.45);color:var(--accent-bright)}
 #totop.show{display:flex}
-#totop svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#totop svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 
 /* ---------- genre tiles (v1.18 — approved mockup) ---------- */
 .genre-tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
