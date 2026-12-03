@@ -1923,17 +1923,18 @@
     // instead of showing half-cut. The Genres heading is dropped —
     // the chips are the tabs, each one opens its genre. Order is
     // GENRE_ORDER; 'Hasidic' is shown as 'Chasidish'.
-    // jm-v204: the genre row has its → arrow back — it was dropped in
-    // jm-v191 when the chips moved into the sticky header. It opens the
-    // Genres page (all tiles + counts), like the arrows on Recently
-    // Played and Singers. The chips themselves are unchanged (no counts).
+    // jm-v206: the genre → arrow moves ON TOP — a slim header line above
+    // the chips (label left, arrow right), like the other sections'
+    // headers. The arrow opens the Genres page (all tiles + counts).
+    // The chips themselves are unchanged (no counts).
     var genreChips = GENRE_ORDER.slice();
     h += '<div class="home-sticky">' + homeTopHTML() +
+      '<div class="home-genre-head"><span class="home-genre-title">Genres</span>' +
+      '<button class="arrow genre-arrow" data-nav="list/genres" aria-label="All genres">' + arrowSvg('right') + '</button></div>' +
       '<div class="home-genre-row"><div class="catchips home-catchips">' +
       genreChips.map(function (g) {
         return '<button class="catchip" data-nav="list/genre/' + encodeURIComponent(g) + '">' + esc(g) + '</button>';
-      }).join('') + '</div>' +
-      '<button class="arrow genre-arrow" data-nav="list/genres" aria-label="All genres">' + arrowSvg('right') + '</button></div></div>';
+      }).join('') + '</div></div></div>';
     // jm-v201: the greeting and Smart Mixes are ONE section now (his call:
     // two sections made Home slower to load — one section, one render).
     // The heading carries the time-of-day greeting, and the mixes that
@@ -4940,8 +4941,41 @@
       if (typeof main.scrollTo === 'function') main.scrollTo({ top: 0, behavior: 'smooth' });
       else main.scrollTop = 0;
     });
+    // jm-v206: settle the scroll so a section heading never stops half-cut
+    // under the tall sticky header (his video: only "YOU" of "Good evening
+    // — Smart Mixes For You" showed). Runs after scrolling stops
+    // (debounced); if a .sec-head straddles the sticky header's bottom
+    // edge, nudges scrollTop by the smaller amount — just enough to show
+    // the heading fully, or hide it fully. Home only (the sticky header
+    // only exists there). Minimal: most scroll stops have no half-cut
+    // heading, so most of the time it does nothing. No-op in jsdom (all
+    // rects are 0 there), so the scroll-restore test is unaffected.
+    var _settleT = null;
+    function settleHeadings() {
+      _settleT = null;
+      var main = $('#screen'), sticky = document.querySelector('.home-sticky');
+      if (!main || !sticky) return;
+      var sb = sticky.getBoundingClientRect().bottom;
+      if (!sb) return; // no layout (jsdom) — nothing to settle
+      var heads = main.querySelectorAll('.sec-head');
+      for (var i = 0; i < heads.length; i++) {
+        var r = heads[i].getBoundingClientRect();
+        if (r.top < sb - 2 && r.bottom > sb + 2) {
+          var reveal = sb - r.top + 8;  // scroll up: heading fully below header
+          var hide = r.bottom - sb + 8; // scroll down: heading fully above header
+          if (reveal <= hide) main.scrollTop = Math.max(0, main.scrollTop - reveal);
+          else main.scrollTop = main.scrollTop + hide;
+          return; // one nudge per settle; the next scroll event re-checks
+        }
+      }
+    }
+    function onScrollSettle() {
+      if (_settleT) clearTimeout(_settleT);
+      _settleT = setTimeout(settleHeadings, 150);
+    }
     var screen = $('#screen');
     if (screen) screen.addEventListener('scroll', updateToTop, { passive: true });
+    if (screen) screen.addEventListener('scroll', onScrollSettle, { passive: true });
     $('#exit-no').addEventListener('click', App.hideExit);
     $('#exit-yes').addEventListener('click', function () {
       App.hideExit();
