@@ -27,7 +27,12 @@ body.theme-midnight{
   --line:rgba(108,180,255,.18); --text:#f5f4f8; --muted:#9db4d6; --muted2:#6b7f9e;
   --accent:#6cb4ff; --accent-bright:#a3d1ff; --accent-dim:rgba(108,180,255,.16); --accent-text:#081120;
 }
-*{box-sizing:border-box;margin:0;padding:0}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+/* jm-v206: no blue tap flash anywhere — the old rule only covered
+   button/a, but mix cards, lyric lines and other tappables are plain
+   divs with data-nav/data-action, and the WebView drew its default blue
+   tap highlight on them. The global rule covers every element now.
+   Keyboard users still get the gold :focus-visible ring below. */
 /* No blue box around a tapped button: the WebView draws its default
    focus outline on every tap and it stays until the next tap. Remove it
    on buttons/links (keyboard users still get the :focus-visible ring). */
@@ -475,26 +480,29 @@ input[type="search"]::-ms-clear{display:none}
 .catchip{flex:0 0 auto;padding:9px 17px;border-radius:999px;background:var(--card);border:1px solid var(--line);
   font-size:14px;font-weight:600;white-space:nowrap;color:var(--text)}
 .catchip.on{background:#fff;color:#111;border-color:#fff}
-/* jm-v204: the genre row's → arrow back (dropped in jm-v191) — fixed at
-   the right end of the sticky header, opens the Genres page. Same look
-   as the section arrows (.sec-head .arrow). */
+/* jm-v206: the genre → arrow moves ON TOP — a slim header line above the
+   chips (label left, arrow right), like the other sections' headers
+   (Recently Played, Singers). Compact so the sticky header stays short.
+   The arrow opens the Genres page; same look as .sec-head .arrow. */
+.home-genre-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
+.home-genre-title{font-size:15px;font-weight:700;color:var(--text)}
 .home-genre-row{display:flex;align-items:flex-start;gap:8px}
 /* jm-v205: right-edge fade on the genre chips so a half-visible chip
-   fades out instead of a hard cut before the → arrow, plus a little
-   right padding so chips don't butt against the arrow. Arrow, chips
-   and header layout are unchanged. */
+   fades out instead of a hard cut, plus a little right padding. */
 .home-genre-row .catchips{flex:1 1 auto;min-width:0;padding-right:16px;
   -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);
   mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .genre-arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);
   color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;
-  flex-shrink:0;padding:0;line-height:1;margin-top:4px}
+  flex-shrink:0;padding:0;line-height:1}
 .genre-arrow svg{width:16px;height:16px;display:block}
 /* jm-v205: boot logo (see index.html) — full #screen cover, logo centered.
    z-index 5: above the empty screen, below the drawer (80), minipill (50)
-   and sidebar (60), so it never covers them. */
+   and sidebar (60), so it never covers them. jm-v206: 120px, not too big;
+   the icon artwork already has transparent rounded corners, the
+   border-radius makes it explicit. */
 #boot-logo{position:absolute;inset:0;z-index:5;background:#0f0f0f;display:flex;align-items:center;justify-content:center}
-#boot-logo img{width:160px;height:160px;object-fit:contain}
+#boot-logo img{width:120px;height:120px;object-fit:contain;border-radius:24px}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
