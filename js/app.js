@@ -692,9 +692,25 @@
     // is drawn. Tell the shell once (first home render per cold start);
     // guarded so old APKs (no hideSplash) and plain browsers never throw.
     // If the page never gets here, the native 4s safety timer hides it.
+    // jm-v212: hideSplash must wait until AFTER the browser has painted
+    // the home — calling it right after innerHTML hides the splash while
+    // the WebView is still black (the paint has not landed yet). Double
+    // requestAnimationFrame fires after the paint; the 100ms setTimeout
+    // is only a fallback for environments where rAF never fires.
     if (p.route === 'home' && !App._splashHidden) {
       App._splashHidden = true;
-      try { if (window.JM && JM.hideSplash) JM.hideSplash(); } catch (e) {}
+      var splashDone = false;
+      var hideSplashAfterPaint = function () {
+        if (splashDone) return;
+        splashDone = true;
+        try { if (window.JM && JM.hideSplash) JM.hideSplash(); } catch (e) {}
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function () { requestAnimationFrame(hideSplashAfterPaint); });
+        setTimeout(hideSplashAfterPaint, 100);
+      } else {
+        setTimeout(hideSplashAfterPaint, 0);
+      }
     }
     renderSelBar();
     // Back restores the saved position; forward (and first load) starts at the top.
