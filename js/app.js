@@ -545,6 +545,25 @@
       if (saved.rows && i < saved.rows.length) r.scrollLeft = saved.rows[i];
     });
   }
+  // jm-v209: edge fades on every horizontal row (mixes, Recently Played,
+  // Singers, genre chips, Quick Picks) — a row fades into black at an edge
+  // instead of cutting cards off hard at the phone's edge. The right fade
+  // shows when there is more content to the right; the left fade only once
+  // the row has been scrolled, so the first card is never faded at the
+  // start. Cheap: only reads scroll metrics and toggles two classes.
+  function updateRowFade(r) {
+    var max = r.scrollWidth - r.clientWidth;
+    if (max <= 0) { r.classList.remove('fade-l'); r.classList.remove('fade-r'); return; }
+    r.classList.toggle('fade-l', r.scrollLeft > 4);
+    r.classList.toggle('fade-r', r.scrollLeft < max - 4);
+  }
+  function updateRowFades() {
+    var main = $('#screen');
+    if (!main) return;
+    main.querySelectorAll('.row-x, .chips, .catchips, .qp-grid').forEach(updateRowFade);
+  }
+  App._updateRowFade = updateRowFade;
+  App._updateRowFades = updateRowFades;
 
   App.render = function () {
     var p = parseHash();
@@ -667,6 +686,8 @@
       App._singersShown = 60;
     }
     main.innerHTML = fn(p.arg);
+    // jm-v209: set the row edge fades for the freshly rendered rows.
+    updateRowFades();
     // jm-v208: ONE logo — the native launch logo stays up until the home
     // is drawn. Tell the shell once (first home render per cold start);
     // guarded so old APKs (no hideSplash) and plain browsers never throw.
@@ -687,8 +708,8 @@
     // paint instead of blocking, and the first frame the user sees is
     // already at the right place. (setTimeout, not rAF — jsdom never
     // fires rAF, so the scroll-restore test would fail.)
-    if (App._navBack) setTimeout(function () { restoreScroll(key); }, 0);
-    else if (key === App._currentKey) setTimeout(function () { restoreScroll(key); }, 0);
+    if (App._navBack) setTimeout(function () { restoreScroll(key); updateRowFades(); }, 0);
+    else if (key === App._currentKey) setTimeout(function () { restoreScroll(key); updateRowFades(); }, 0);
     else main.scrollTop = 0;
     App._navBack = false;
     App._currentKey = key;
@@ -4984,6 +5005,19 @@
     var screen = $('#screen');
     if (screen) screen.addEventListener('scroll', updateToTop, { passive: true });
     if (screen) screen.addEventListener('scroll', onScrollSettle, { passive: true });
+    // jm-v209: keep the row edge fades in step as the user scrolls a row
+    // sideways — one delegated listener (scroll does not bubble, so
+    // capture), only touches the row that actually scrolled. Passive, and
+    // it never moves scrollTop, so the heading settle and the scroll
+    // restore are untouched.
+    if (screen) screen.addEventListener('scroll', function (e) {
+      var t = e.target;
+      if (t && t.matches && t.matches('.row-x, .chips, .catchips, .qp-grid')) updateRowFade(t);
+    }, { capture: true, passive: true });
+    // jm-v209: re-check the row edge fades when the viewport changes size
+    // (e.g. rotating the phone) — a row that fitted may start to overflow,
+    // or the other way round.
+    window.addEventListener('resize', updateRowFades, { passive: true });
     $('#exit-no').addEventListener('click', App.hideExit);
     $('#exit-yes').addEventListener('click', function () {
       App.hideExit();
