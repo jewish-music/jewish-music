@@ -667,6 +667,14 @@
       App._singersShown = 60;
     }
     main.innerHTML = fn(p.arg);
+    // jm-v208: ONE logo — the native launch logo stays up until the home
+    // is drawn. Tell the shell once (first home render per cold start);
+    // guarded so old APKs (no hideSplash) and plain browsers never throw.
+    // If the page never gets here, the native 4s safety timer hides it.
+    if (p.route === 'home' && !App._splashHidden) {
+      App._splashHidden = true;
+      try { if (window.JM && JM.hideSplash) JM.hideSplash(); } catch (e) {}
+    }
     renderSelBar();
     // Back restores the saved position; forward (and first load) starts at the top.
     // A re-render of the SAME screen (e.g. a Settings toggle) keeps the scroll
