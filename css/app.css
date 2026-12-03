@@ -73,11 +73,11 @@ a{color:inherit;text-decoration:none}
 /* ---------- slim back row (the old top Home bar is gone) ---------- */
 #backbar{flex:0 0 auto;display:none;padding:10px 8px 0}
 #backbar.show{display:flex;justify-content:space-between;align-items:center}
-#backbar .backbtn{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--text)}
+#backbar .backbtn{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--accent-bright)}
 #backbar .backbtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 /* ---------- header (admin.html still has its own header) ---------- */
 header{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:14px 8px 8px}
-header .backbtn{width:38px;height:38px;border-radius:50%;display:none;align-items:center;justify-content:center;font-size:20px;color:var(--text)}
+header .backbtn{width:38px;height:38px;border-radius:50%;display:none;align-items:center;justify-content:center;font-size:20px;color:var(--accent-bright)}
 header .backbtn.show{display:flex}
 header .backbtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 header h1{font-size:24px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -494,11 +494,16 @@ input[type="search"]::-ms-clear{display:none}
    just the genres — the right fade shows when there is more content to
    the right, the left fade only once the row has been scrolled, so the
    first card is never faded at the start. Cards fade into black instead
-   of getting cut off hard at the phone's edge. */
+   of getting cut off hard at the phone's edge.
+   jm-v210: the fade shows ONLY while the row is actually being scrolled
+   — at rest the cards are fully clear. The mask below applies only when
+   the row also has the 'scrolling' class (added on scroll, dropped
+   ~200ms after scrolling stops); fade-l / fade-r still just record which
+   edges have hidden content. */
 .home-genre-row .catchips{flex:1 1 auto;min-width:0;padding-right:16px}
-.row-x.fade-r,.chips.fade-r,.catchips.fade-r,.qp-grid.fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
-.row-x.fade-l,.chips.fade-l,.catchips.fade-l,.qp-grid.fade-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}
-.row-x.fade-l.fade-r,.chips.fade-l.fade-r,.catchips.fade-l.fade-r,.qp-grid.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
+.row-x.scrolling.fade-r,.chips.scrolling.fade-r,.catchips.scrolling.fade-r,.qp-grid.scrolling.fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.row-x.scrolling.fade-l,.chips.scrolling.fade-l,.catchips.scrolling.fade-l,.qp-grid.scrolling.fade-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}
+.row-x.scrolling.fade-l.fade-r,.chips.scrolling.fade-l.fade-r,.catchips.scrolling.fade-l.fade-r,.qp-grid.scrolling.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
 .genre-arrow{width:32px;height:32px;border-radius:50%;background:var(--card);border:1px solid var(--line);
   color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;
   flex-shrink:0;padding:0;line-height:1}
