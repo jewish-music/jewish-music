@@ -44,14 +44,19 @@
   Api.prototype.key = function () { return (window.JM_CONFIG || {}).SUPABASE_ANON_KEY || ''; };
   Api.prototype.connected = function () { return !!this.base() && !!this.key(); };
 
-  Api.prototype._headers = function () {
+  Api.prototype._headers = function (anonOnly) {
     var u = (this.store && this.store.get('user')) || null;
     // Prefer the fresh token from the current sign-in over the stored
     // one: after a username change the stored user can be stale
     // ("shlomie") with an expired token, and the profile lookup inside
     // signin used that expired token and failed with "JWT expired"
     // even though the fresh sign-in had just succeeded.
-    var token = this._token || (u && u.token) || this.key();
+    // v1.40 (jm-v213): anonOnly — for public reads (the overlay tables)
+    // use ONLY the anon key. A signed-in user with an expired token
+    // used to send that dead token, get 401, fail the refresh, and the
+    // whole "Check now" refresh died with "Could not refresh" even
+    // though the anon key reads these tables fine.
+    var token = anonOnly ? this.key() : (this._token || (u && u.token) || this.key());
     return {
       'apikey': this.key(),
       'Authorization': 'Bearer ' + token,
@@ -59,9 +64,9 @@
       'Prefer': 'return=representation'
     };
   };
-  Api.prototype._req = function (method, path, body, extraPrefer) {
+  Api.prototype._req = function (method, path, body, extraPrefer, anonOnly) {
     var self = this;
-    var headers = this._headers();
+    var headers = this._headers(anonOnly);
     if (extraPrefer) headers.Prefer = 'return=representation,' + extraPrefer;
     return fetch(this.base() + path, {
       method: method, headers: headers,
@@ -74,10 +79,10 @@
           // JWT expired (the access token lasts 1 hour): refresh once
           // and retry, so a stale sign-in does not silently break the
           // backend — this is what left the Admin accounts list empty.
-          if (r.status === 401 && self._refreshToken) {
+          if (r.status === 401 && self._refreshToken && !anonOnly) {
             return self._refreshAccess().then(function (ok) {
               if (!ok) return { error: (data && (data.message || data.error_description)) || ('HTTP ' + r.status) };
-              var h2 = self._headers();
+              var h2 = self._headers(anonOnly);
               if (extraPrefer) h2.Prefer = 'return=representation,' + extraPrefer;
               return fetch(self.base() + path, {
                 method: method, headers: h2,
@@ -626,13 +631,16 @@
   Api.prototype.overlay = function () {
     var self = this;
     if (!self.connected()) return Promise.resolve(null);
+    // v1.40 (jm-v213): these tables are public (anon-readable) — pass
+    // anonOnly so a signed-in user with an expired token does not kill
+    // the whole refresh. See _headers.
     return Promise.all([
-      self._req('GET', '/rest/v1/overlay_songs?select=video_id,title,singer,album,kind&order=created_at'),
-      self._req('GET', '/rest/v1/hidden_songs?select=video_id'),
-      self._req('GET', '/rest/v1/hidden_singers?select=name_norm,name'),
-      self._req('GET', '/rest/v1/lyrics_edits?select=video_id,lyrics'),
-      self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order'),
-      self._req('GET', '/rest/v1/app_settings?key=in.(banner_text,banner_active,require_login)&select=key,value')
+      self._req('GET', '/rest/v1/overlay_songs?select=video_id,title,singer,album,kind&order=created_at', undefined, undefined, true),
+      self._req('GET', '/rest/v1/hidden_songs?select=video_id', undefined, undefined, true),
+      self._req('GET', '/rest/v1/hidden_singers?select=name_norm,name', undefined, undefined, true),
+      self._req('GET', '/rest/v1/lyrics_edits?select=video_id,lyrics', undefined, undefined, true),
+      self._req('GET', '/rest/v1/curated_playlists?select=id,title,description,items,sort_order&active=eq.true&order=sort_order', undefined, undefined, true),
+      self._req('GET', '/rest/v1/app_settings?key=in.(banner_text,banner_active,require_login)&select=key,value', undefined, undefined, true)
     ]).then(function (res) {
       // v1.35 (#8): a failed request must fail the WHOLE overlay (like
       // adminUsers already does) — the old code treated a failure as an
