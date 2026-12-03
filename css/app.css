@@ -496,13 +496,6 @@ input[type="search"]::-ms-clear{display:none}
   color:var(--accent-bright);font-size:16px;display:inline-flex;align-items:center;justify-content:center;
   flex-shrink:0;padding:0;line-height:1}
 .genre-arrow svg{width:16px;height:16px;display:block}
-/* jm-v205: boot logo (see index.html) — full #screen cover, logo centered.
-   z-index 5: above the empty screen, below the drawer (80), minipill (50)
-   and sidebar (60), so it never covers them. jm-v206: 120px, not too big;
-   the icon artwork already has transparent rounded corners, the
-   border-radius makes it explicit. */
-#boot-logo{position:absolute;inset:0;z-index:5;background:#0f0f0f;display:flex;align-items:center;justify-content:center}
-#boot-logo img{width:160px;height:160px;object-fit:contain;border-radius:24px}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
