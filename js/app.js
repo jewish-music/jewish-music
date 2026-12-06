@@ -3782,7 +3782,7 @@
         '<button class="btn block" data-action="admin-signin-go">Sign in</button>' +
         '<div id="si-msg" style="color:var(--pink);text-align:center;margin-top:14px;min-height:20px"></div></div>';
     }
-    var tabs = [['users', 'Users'], ['songs', 'Songs'], ['lyrics', 'Lyrics'], ['banner', 'Banner'], ['curated', 'Curated'], ['activity', 'Activity']];
+    var tabs = [['users', 'Users'], ['signups', 'Sign-ups'], ['songs', 'Songs'], ['lyrics', 'Lyrics'], ['banner', 'Banner'], ['curated', 'Curated'], ['activity', 'Activity']];
     var h = '';
     if (!App.api.connected()) {
       h += '<div class="lyr-note">The admin server is not connected yet (BACKEND_URL is not set). Banner and curated playlists below are saved on this device for now and will sync once the backend is live.</div>';
@@ -3833,6 +3833,21 @@
         '<div class="setrow"><span class="mid"><span class="t">Default Max Devices</span><span class="s">New accounts start with this device limit (0 = unlimited). Set it per account above.</span></span>' +
         '<span style="display:flex;gap:8px;align-items:center"><input id="adm-default-maxdev" class="txt" type="number" min="0" value="' + defMax + '" style="width:70px">' +
         '<button class="btn ghost" data-action="admin-save-default-maxdev">Save</button></span></div></div>';
+    }
+    if (tab === 'signups') {
+      // jm-v223: sign-up allowlist. Only a name on this list can create
+      // an account. Removing a name stops NEW sign-ups with it; accounts
+      // that already exist keep working and can still sign in.
+      var allowed = App._allowedUsers || [];
+      return '<div class="group"><h3>Who can sign up</h3>' +
+        '<p style="color:var(--muted);line-height:1.5;margin-bottom:12px">Only the names on this list can create an account. Anyone else who tries gets told to ask you to add them first. Taking a name off the list stops new sign-ups with it — accounts that already exist keep working.</p>' +
+        '<label class="fl">Add a name (the username they will sign up with)</label><input id="as-allow-user" class="txt" placeholder="Username, e.g. yanky">' +
+        '<button class="btn block" data-action="admin-allow-add">Add to the list</button></div>' +
+        '<div class="group"><h3>Allowed to sign up (' + allowed.length + ')</h3>' +
+        (allowed.length ? allowed.map(function (x) {
+          return '<div class="logrow"><b>' + esc(x.username) + '</b>' +
+            '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn danger" data-action="admin-allow-remove" data-u="' + esc(x.username) + '">Remove</button></div></div>';
+        }).join('') : '<div class="empty">Nobody is on the list yet — nobody new can sign up until you add a name.</div>') + '</div>';
     }
     if (tab === 'songs') {
       return '<div class="group"><h3>Add a song / video live</h3>' +
@@ -3932,6 +3947,17 @@
         if (JSON.stringify(next) !== JSON.stringify(App._adminSettings)) {
           App._adminSettings = next;
           if (App.route === 'admin' && App.adminTab === 'users') App.render();
+        }
+      });
+    }
+    // jm-v223: the sign-up allowlist for the Sign-ups tab. Re-renders
+    // once when it arrives, only if it changed.
+    if (App.api.connected()) {
+      App.api._req('GET', '/rest/v1/allowed_users?select=username,created_at&order=username').then(function (rows) {
+        var next = (rows && !rows.error && Array.isArray(rows)) ? rows : [];
+        if (JSON.stringify(next) !== JSON.stringify(App._allowedUsers || [])) {
+          App._allowedUsers = next;
+          if (App.route === 'admin' && App.adminTab === 'signups') App.render();
         }
       });
     }
@@ -4287,6 +4313,30 @@
         if (r && r.error) { toast(String(r.error)); return; }
         App._adminSettings['default_max_devices'] = String(n);
         toast('Default max devices set to ' + (n === 0 ? 'unlimited' : n));
+        App.render();
+      });
+      return;
+    }
+    if (a === 'admin-allow-add') {
+      // jm-v223: add a name to the sign-up allowlist.
+      var inp = $('#as-allow-user');
+      var name = inp ? inp.value.trim().toLowerCase() : '';
+      if (!name) { toast('Enter a username first'); return; }
+      App.api._req('POST', '/rest/v1/allowed_users', { username: name }).then(function (r) {
+        if (r && r.error) { toast(String(r.error.message || r.error)); return; }
+        toast(name + ' can now sign up');
+        App._allowedUsers = (App._allowedUsers || []).concat([{ username: name }]);
+        App.render();
+      });
+      return;
+    }
+    if (a === 'admin-allow-remove') {
+      // jm-v223: take a name off the sign-up allowlist. New sign-ups
+      // with it stop; accounts that already exist keep working.
+      App.api._req('DELETE', '/rest/v1/allowed_users?username=eq.' + encodeURIComponent(d.u)).then(function (r) {
+        if (r && r.error) { toast(String(r.error.message || r.error)); return; }
+        toast(d.u + ' can no longer sign up');
+        App._allowedUsers = (App._allowedUsers || []).filter(function (x) { return x.username !== d.u; });
         App.render();
       });
       return;
