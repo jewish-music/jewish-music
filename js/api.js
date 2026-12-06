@@ -327,6 +327,20 @@
     // Lowercase the username too (see signin): "Shloime" must not make a
     // different account from "shloime".
     u = (u || '').trim().toLowerCase(); p = (p || '').trim();
+    // jm-v223: sign-up allowlist. Only a name Shloime added in the Admin
+    // Panel (table public.allowed_users) can create an account. If the
+    // table is not set up yet (he has not run the SQL), the check errors
+    // and sign-up stays open so nothing breaks before setup.
+    return self._req('GET', '/rest/v1/allowed_users?username=eq.' + encodeURIComponent(u) + '&select=username', undefined, undefined, true).then(function (rows) {
+      if (rows && !rows.error) {
+        var allowed = Array.isArray(rows) && rows.length > 0;
+        if (!allowed) return { error: 'This name is not on the list yet — ask Shloime to add you first.' };
+      }
+      return self._doSignup(u, p);
+    });
+  };
+  Api.prototype._doSignup = function (u, p) {
+    var self = this;
     return fetch(self.base() + '/auth/v1/signup', {
       method: 'POST',
       headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
