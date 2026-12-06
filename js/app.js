@@ -72,17 +72,17 @@
   }
   function queueSvg(size) {
     var s = size || 22;
-    // jm-v215 fix: the note was half-missing — the flag curved LEFT
-    // (wrong side for a stem-up note) so it read as half a note. Now a
-    // complete eighth note: slanted head, stem up, flag hooking RIGHT.
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11"/><path d="M3 12h11"/><path d="M3 18h6"/><ellipse cx="16.8" cy="17.8" rx="2.4" ry="1.9" transform="rotate(-18 16.8 17.8)" fill="currentColor" stroke="none"/><path d="M19.2 17.8V8"/><path d="M19.2 8c2.2.4 3.2 1.6 3.4 3.4"/></svg>';
+    // jm-v216 fix: the note head was a rotated ellipse and the "drop"
+    // did not show — now a plain filled circle (no transform, always
+    // renders) so the note head is unmistakably there.
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h10"/><path d="M3 12h10"/><path d="M3 18h5"/><circle cx="17" cy="18" r="2.6" fill="currentColor" stroke="none"/><path d="M19.6 18V8"/><path d="M19.6 8c2 .4 3 1.5 3.2 3.2"/></svg>';
   }
   function lyricsSvg(size) {
     var s = size || 22;
-    // jm-v215 fix: the bottom line sat on the bubble's bottom edge
-    // (y 15.5 + stroke reached y 16.5, edge at 17). Lines moved up so
-    // the last one has clear space all around.
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8"/><path d="M8 11.5h8"/><path d="M8 14.5h5"/></svg>';
+    // jm-v216 fix: the lines were not even — top margin 5, bottom 2.5,
+    // so they sat low and uneven. Now three equal lines, evenly spaced
+    // and centered in the bubble (6.5 / 10 / 13.5, 3.5 margins).
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 6.5h8"/><path d="M8 10h8"/><path d="M8 13.5h8"/></svg>';
   }
   // jm-v215: Now Playing bottom row icons (his screenshot, 2026-12-06) —
   // shuffle / repeat move up to the transport row, sleep + speed join
