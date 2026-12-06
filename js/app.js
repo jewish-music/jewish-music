@@ -46,7 +46,7 @@
     var m = Math.floor(sec / 60), s = sec % 60;
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
-  function thumb(song) { return song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/mqdefault.jpg'); }
+  function thumb(song) { return song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'); }
   // v1.18: drawn SVG heart (Bobov Friends, 2026-11-22) — the text ♥/♡
   // hearts render spindly in the phone's font. Filled pink when fav.
   function heartSvg(fav, size) {
@@ -472,7 +472,7 @@
   function artistCard(a) {
     // No ring around the photo — plain circle only.
     return '<div class="acard"><button style="width:100%" data-singer="' + esc(a.id) + '">' +
-      '<img class="acirc" loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'">' +
+      '<img class="acirc" loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'">' +
       '<span class="n" style="display:block">' + esc(a.n) + '</span></button></div>';
   }
   function secHead(title, listRoute) {
@@ -2281,7 +2281,7 @@
         if (gArtists.length) {
           gh += '<div class="sec">' + secHead('Artists') +
             '<div class="singers-grid">' + gArtists.map(function (a) {
-              return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+              return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
             }).join('') + '</div></div>';
         }
         if (gSingles.length) {
@@ -2346,7 +2346,7 @@
     var singles = App.catalog.artistSingles(a.id);
     var all = App.catalog.artistSongs(a.id);
     App._lastList = all;
-    var h = '<div style="text-align:center;padding:10px 0 4px"><img src="' + esc(a.thumb || '') + '" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto">' +
+    var h = '<div style="text-align:center;padding:10px 0 4px"><img src="' + esc(a.thumb || '') + '" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto">' +
       '<h2 style="margin-top:12px;font-size:24px">' + esc(a.n) + '</h2>' +
       '<div style="color:var(--muted);margin-top:4px">' + esc(a.h || '') + ' • ' + esc(a.g || '') + ' • ' + all.length + ' songs</div></div>' +
       // v1.24 (Task N): Shuffle on the artist page — plays the artist's
@@ -2421,7 +2421,7 @@
     var h = '';
     if ((App.singersLayout || 'grid') === 'grid') {
       h = '<div class="singers-grid">' + list.map(function (a) {
-        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
       }).join('') + '</div>';
     } else {
       var cur = '';
@@ -2429,7 +2429,7 @@
         var L = (a.n || '?').trim().charAt(0).toUpperCase();
         if (!/[A-Z]/.test(L)) L = '#';
         if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
-        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
+        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
       });
     }
     if (shown < artists.length) {
@@ -4519,7 +4519,7 @@
       return { videoId: r.videoId, title: r.title, singer: r.artist, album: '', kind: 'song' };
     }));
     var rows = ns.results.map(function (r) {
-      return '<button class="setrow" data-play="' + esc(r.videoId) + '"><img src="' + esc(r.thumb || ('https://i.ytimg.com/vi/' + r.videoId + '/mqdefault.jpg')) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><span class="mid"><span class="t">' + esc(r.title) + '</span><span class="s">' + esc(r.artist || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      return '<button class="setrow" data-play="' + esc(r.videoId) + '"><img src="' + esc(r.thumb || ('https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg')) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><span class="mid"><span class="t">' + esc(r.title) + '</span><span class="s">' + esc(r.artist || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('');
     showSheet('<h3 style="margin-bottom:6px">New songs found (' + ns.results.length + ')</h3><p style="color:var(--muted);margin-bottom:12px">From YouTube — tap one to play it.</p>' + rows);
   };
@@ -5169,7 +5169,7 @@
               title: cur.title || 'Jewish Music',
               artist: cur.artist || '',
               album: cur.album || '',
-              artwork: [{ src: 'https://i.ytimg.com/vi/' + cur.videoId + '/mqdefault.jpg', sizes: '320x180', type: 'image/jpeg' }]
+              artwork: [{ src: 'https://i.ytimg.com/vi/' + cur.videoId + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
             });
           }
           try { ms.playbackState = (App.player && App.player.playing) ? 'playing' : 'paused'; } catch (e2) {}
