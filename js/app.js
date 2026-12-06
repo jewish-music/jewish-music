@@ -20,7 +20,7 @@
   // 4 Bands (was Chasunah — renamed, all bands live here), 5 Chill,
   // 6 Women, 7 Kids, 8 Chazzanut, 9 Acapella, 10 Choirs (choirs get
   // their own genre — they are not acapella-only).
-  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Bands', 'Chill', 'Women', 'Kids', 'Chazzanut', 'Acapella', 'Choirs'];
+  var GENRE_ORDER = ['Chasidish', 'English', 'Israeli', 'Bands', 'Chill', 'Choirs', 'Women', 'Kids', 'Chazzanut', 'Acapella'];
 
   var App = {
     catalog: null, store: null, api: null, player: null,
@@ -3418,19 +3418,20 @@
     var h = '';
 
     // --- Account & Cloud Sync (Tab) + Change password (ours, kept) ---
-    // jm-v185: the signed-in account is stacked, not squeezed into one
-    // row — name + "Signed in" on top, the three buttons on their own
-    // line below, so nothing wraps or crowds. No "Admin" label anywhere
-    // here (his call: it still said Admin).
+    // jm-v214: the three buttons sit on the same line as the account
+    // name/status (his call 2026-12-05) — name + "Signed in" on the
+    // left, Sync now / Switch / Sign out compact on the right, so the
+    // row is one line. No "Admin" label anywhere here (his call: it
+    // still said Admin).
     var acct;
     if (u) {
-      acct = '<div class="setting-row" style="flex-direction:column;align-items:stretch;gap:12px">' +
-        '<div><div class="setting-label" style="font-size:16px">' + esc(u.username) + '</div>' +
+      acct = '<div class="setting-row">' +
+        '<div style="min-width:0;flex-shrink:1"><div class="setting-label" style="font-size:16px">' + esc(u.username) + '</div>' +
         '<div class="setting-desc">Signed in</div></div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-        '<button class="btn-outline" data-action="sync-now">Sync now</button>' +
-        '<button class="btn-outline" data-action="switch-account">Switch</button>' +
-        '<button class="btn-outline" data-action="signout">Sign out</button></div></div>';
+        '<div style="display:flex;gap:6px;flex-wrap:nowrap;flex-shrink:0">' +
+        '<button class="btn-outline" style="padding:8px 10px;font-size:12.5px" data-action="sync-now">Sync now</button>' +
+        '<button class="btn-outline" style="padding:8px 10px;font-size:12.5px" data-action="switch-account">Switch</button>' +
+        '<button class="btn-outline" style="padding:8px 10px;font-size:12.5px" data-action="signout">Sign out</button></div></div>';
       acct += row('Change password', 'Set a new password for this account',
         '<button class="btn-outline" data-action="changepw-show">Change</button>');
       if (App._showChangePw) {
