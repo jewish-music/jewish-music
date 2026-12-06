@@ -59,6 +59,48 @@
   function chevSvg() {
     return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg>';
   }
+  // jm-v215: drawn menu icons — the text glyphs (▤, ⬇, ☰, 🎤) render
+  // thin/spindly in the phone's font. Same currentColor stroke style
+  // as heartSvg/chevSvg, so they match the app's gold/white text.
+  function playlistAddSvg(size) {
+    var s = size || 18;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h13"/><path d="M4 12h13"/><path d="M4 18h8"/><path d="M18 14v6"/><path d="M15 17h6"/></svg>';
+  }
+  function downloadSvg(size) {
+    var s = size || 18;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M6.5 11.5L12 17l5.5-5.5"/><path d="M4 20.5h16"/></svg>';
+  }
+  function queueSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11"/><path d="M3 12h11"/><path d="M3 18h7"/><circle cx="17" cy="18" r="2.2" fill="currentColor" stroke="none"/><path d="M19.2 18V8.5"/><path d="M19.2 8.5c-2.2.6-3.2 1.7-3.4 3.2"/></svg>';
+  }
+  function lyricsSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 12.5h8"/><path d="M8 15.5h5"/></svg>';
+  }
+  // jm-v215: Now Playing bottom row icons (his screenshot, 2026-12-06) —
+  // shuffle / repeat move up to the transport row, sleep + speed join
+  // the labeled tools row. Same currentColor stroke style.
+  function shuffleSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>';
+  }
+  function repeatSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+  }
+  function sleepSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.5 1.5"/><path d="M9.5 2.5h5"/><path d="M12 2.5V6.5"/></svg>';
+  }
+  function speedSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 18a8.5 8.5 0 1 1 15 0"/><path d="M12 14.5L15.5 11"/><circle cx="12" cy="14.5" r="1.6" fill="currentColor" stroke="none"/></svg>';
+  }
+  function moreSvg(size) {
+    var s = size || 22;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.8" fill="currentColor" stroke="none"/></svg>';
+  }
   function arrowSvg(dir) {
     if (dir === 'left') return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20" y1="12" x2="4" y2="12"/><polyline points="11 6 5 12 11 18"/></svg>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>';
@@ -904,8 +946,8 @@
       '<button class="setrow" data-action="share-card" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">▦ Share as card</span></span></button>' +
       '<button class=\"setrow\" data-action=\"save-file\" data-song=\"' + esc(videoId) + '\"><span class=\"mid\"><span class=\"t\">⬇ Save file</span></span></button>' +
       '<button class=\"setrow\" data-action=\"share-file\" data-song=\"' + esc(videoId) + '\"><span class=\"mid\"><span class=\"t\">⬇ Share file</span></span></button>' +
-      '<button class="setrow" data-action="download" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
-      '<button class="setrow" data-action="add-to-playlist-pick" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">▤ Add to playlist</span></span></button>');
+      '<button class="setrow" data-action="download" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">' + downloadSvg(18) + ' Download for offline</span></span></button>' +
+      '<button class="setrow" data-action="add-to-playlist-pick" data-song="' + esc(videoId) + '"><span class="mid"><span class="t">' + playlistAddSvg(18) + ' Add to playlist</span></span></button>');
   }
 
   // Add-to-playlist picker: his playlists, plus a New playlist row.
@@ -1091,6 +1133,15 @@
         return '<button class="' + (App.store.get('sleepTimer') === m ? 'on' : '') + '" data-action="sleep" data-min="' + m + '">' + (m === 0 ? 'Off' : m + ' min') + '</button>';
       }).join('') +
       '<button class="' + (App.store.get('sleepTimer') === -1 ? 'on' : '') + '" data-action="sleep" data-min="-1">End of current song</button></div>');
+  }
+  // jm-v215: speed picker for the tools-row speed button (the speed
+  // section left the More menu). Tapping a speed reuses the 'speed'
+  // action, which re-renders Now Playing so the 1× label updates.
+  function openSpeedMenu() {
+    showSheet('<h3 style="margin-bottom:10px">Playback speed</h3><div class="sleepopts">' +
+      [0.75, 1, 1.25, 1.5].map(function (v) {
+        return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
+      }).join('') + '</div>');
   }
 
   // v1.18: side drawer (replaces the bottom nav bar). Opened by the
@@ -3133,19 +3184,25 @@
       '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : 'var(--accent-text)') + '">' + heartSvg(fav, 22) + '</button></div>' +
       '<div class="prog"><input type="range" id="np-seek" min="0" max="' + Math.max(1, Math.round(p.duration || song.duration || 0)) + '" value="' + Math.round(p.position || 0) + '" step="1">' +
       '<div class="times"><span id="np-pos">' + fmtDur(p.position) + '</span><span id="np-dur">' + fmtDur(p.duration || song.duration) + '</span></div></div>' +
-      '<div class="controls"><button class="prevnext" data-action="prev">⏮</button>' +
+      '<div class="controls">' +
+      '<button class="ctl-ico" data-action="toggle-shuffle" title="Shuffle" class="' + (p.shuffle ? 'on' : '') + '">' + shuffleSvg(24) + '</button>' +
+      '<button class="prevnext" data-action="prev">⏮</button>' +
       '<button class="playbig" data-action="toggle-play">' + (p.playing ? '❚❚ Pause' : '▶ Play') + '</button>' +
-      '<button class="prevnext" data-action="next">⏭</button></div>' +
+      '<button class="prevnext" data-action="next">⏭</button>' +
+      '<button class="ctl-ico" data-action="toggle-repeat" title="Repeat" class="' + (p.repeat !== 'off' ? 'on' : '') + '">' + repeatSvg(24) + (p.repeat === 'one' ? '<span class="rep1">1</span>' : '') + '</button></div>' +
+      // jm-v215: bottom tools row, labeled like his screenshot — Sleep,
+      // Queue, Lyrics, speed, thumbs up/down, More. Thumbs stay visible
+      // (not in the More menu, his call); everything else lives in More.
       '<div class="np-tools">' +
-      '<button data-action="open-queue" title="Up next">☰</button>' +
-      '<button data-action="open-lyrics" title="Lyrics">🎤</button>' +
-      '<button data-action="toggle-shuffle" title="Shuffle" class="' + (p.shuffle ? 'on' : '') + '">🔀</button>' +
-      '<button data-action="toggle-repeat" title="Repeat" class="' + (p.repeat !== 'off' ? 'on' : '') + '">↻' + (p.repeat === 'one' ? '¹' : '') + '</button>' +
+      '<button data-action="sleep-menu" title="Sleep timer"><span class="npi">' + sleepSvg(22) + '</span><span class="npl">Sleep</span>' + (st.get('sleepTimer') ? '<span class="npdot"></span>' : '') + '</button>' +
+      '<button data-action="open-queue" title="Up next"><span class="npi">' + queueSvg(22) + '</span><span class="npl">Queue</span></button>' +
+      '<button data-action="open-lyrics" title="Lyrics"><span class="npi">' + lyricsSvg(22) + '</span><span class="npl">Lyrics</span></button>' +
+      '<button data-action="speed-menu" title="Playback speed"><span class="npi">' + speedSvg(22) + '</span><span class="npl">' + (st.get('playbackSpeed') || 1) + '×</span></button>' +
       // Stream D: thumbs up / down train the mixes — like boosts this
       // artist/genre in future mixes, dislike hides the song from them.
-      '<button data-action="rate-up" title="Like — more like this in your mixes" class="' + (st.getRating(song.videoId) === 'up' ? 'on' : '') + '">👍</button>' +
-      '<button data-action="rate-down" title="Dislike — hide from your mixes" class="' + (st.getRating(song.videoId) === 'down' ? 'on' : '') + '">👎</button>' +
-      '<button data-action="np-more" title="More">⋮</button></div>' +
+      '<button data-action="rate-up" title="Like — more like this in your mixes" class="' + (st.getRating(song.videoId) === 'up' ? 'on' : '') + '"><span class="npi">👍</span><span class="npl">Like</span></button>' +
+      '<button data-action="rate-down" title="Dislike — hide from your mixes" class="' + (st.getRating(song.videoId) === 'down' ? 'on' : '') + '"><span class="npi">👎</span><span class="npl">Dislike</span></button>' +
+      '<button data-action="np-more" title="More"><span class="npi">' + moreSvg(22) + '</span><span class="npl">More</span></button></div>' +
       '<div id="np-extra"></div>';
     return html;
   }
@@ -4012,6 +4069,7 @@
       ta.remove(); return;
     }
     if (a === 'sleep-menu') { openSleepMenu(); return; }
+    if (a === 'speed-menu') { openSpeedMenu(); return; }
     if (a === 'show-quality') {
       showSheet('<h3 style="margin-bottom:10px">Video quality</h3><div class="sleepopts">' +
         ['auto', '1080p', '720p', '360p', '144p'].map(function (q) {
@@ -4029,21 +4087,12 @@
     }
     if (a === 'np-more') {
       // v1.24: Share + Save file live here now (moved off the title row).
-      // Sleep timer also lives here now (moved off the Now Playing tool row).
+      // jm-v215: speed + sleep timer are NO LONGER here — they are
+      // visible buttons on the Now Playing tools row now (his call), so
+      // they left the More menu. Everything else stays here.
       var curId = (App.player.current && App.player.current.videoId) || '';
-      var sl = App.store.get('sleepTimer');
-      var sleepSub = !sl ? 'Off' : (sl === -1 ? 'End of current song' : sl + ' min');
       showSheet('<h3 style="margin-bottom:10px">More</h3>' +
-        // jm-v170: the speed buttons live in their own labeled section,
-        // "Playback speed" — they used to float unlabeled at the top with
-        // only the current one (1×) highlighted, so it was not clear what
-        // they were.
-        '<div style="margin-bottom:14px"><div style="font-weight:700;font-size:14px;margin-bottom:8px">Playback speed</div><div class="sleepopts">' +
-        [0.75, 1, 1.25, 1.5].map(function (v) {
-          return '<button class="' + (App.store.get('playbackSpeed') === v ? 'on' : '') + '" data-action="speed" data-v="' + v + '">' + v + '×</button>';
-        }).join('') + '</div></div>' +
         '<button class="setrow" data-action="toggle-private"><span class="mid"><span class="t">🔒 Private session</span><span class="s">' + (App.store.get('privateSession') ? 'On — this listen is not recorded' : 'Off — plays are recorded') + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
-        '<button class="setrow" data-action="sleep-menu"><span class="mid"><span class="t">☾ Sleep timer</span><span class="s">' + sleepSub + '</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         // Stream E: voice control lives here (not a 6th tool-row button —
         // six 52px circles wrap and leave ⋮ alone on a second row).
         // Only rendered when SpeechRecognition is supported — never dead.
@@ -4051,9 +4100,9 @@
         '<button class="setrow" data-action="share" data-song="' + esc(curId) + '"><span class="mid"><span class="t">↗ Share</span></span></button>' +
         '<button class="setrow" data-action="share-playing"><span class="mid"><span class="t">🔗 Share what’s playing</span></span></button>' +
         '<button class="setrow" data-action="share-card" data-song="' + esc(curId) + '"><span class="mid"><span class="t">▦ Share as card</span></span></button>' +
-        '<button class="setrow" data-action="add-to-playlist-pick" data-song="' + esc(curId) + '"><span class="mid"><span class="t">▤ Add to playlist</span></span></button>' +
+        '<button class="setrow" data-action="add-to-playlist-pick" data-song="' + esc(curId) + '"><span class="mid"><span class="t">' + playlistAddSvg(18) + ' Add to playlist</span></span></button>' +
         '<button class="setrow" data-action="save-file" data-song="' + esc(curId) + '"><span class="mid"><span class="t">⬇ Save file</span></span></button>' +
-        '<button class="setrow" data-action="download"><span class="mid"><span class="t">⬇ Download for offline</span></span></button>' +
+        '<button class="setrow" data-action="download"><span class="mid"><span class="t">' + downloadSvg(18) + ' Download for offline</span></span></button>' +
         '<button class="setrow" data-nav="eq"><span class="mid"><span class="t">Audio &amp; Equalizer</span></span><span class="chev">' + chevSvg() + '</span></button>' +
         '<button class="setrow" data-nav="sources"><span class="mid"><span class="t">Stream sources</span></span><span class="chev">' + chevSvg() + '</span></button>');
       return;
