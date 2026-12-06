@@ -77,10 +77,12 @@
   }
   function queueSvg(size) {
     var s = size || 22;
-    // jm-v216 fix: the note head was a rotated ellipse and the "drop"
-    // did not show — now a plain filled circle (no transform, always
-    // renders) so the note head is unmistakably there.
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h10"/><path d="M3 12h10"/><path d="M3 18h5"/><circle cx="17" cy="18" r="2.6" fill="currentColor" stroke="none"/><path d="M19.6 18V8"/><path d="M19.6 8c2 .4 3 1.5 3.2 3.2"/></svg>';
+    // jm-v220 fix: the stem sat exactly on the note head's right edge
+    // (x 19.6 = the circle's tangent point), so it only touched the head
+    // at ONE point and looked disconnected — a little piece missing.
+    // The stem is now at x 19, inside the head, so it solidly overlaps
+    // the filled circle and the note reads as one piece.
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h10"/><path d="M3 12h10"/><path d="M3 18h5"/><circle cx="17" cy="18" r="2.6" fill="currentColor" stroke="none"/><path d="M19 18V8"/><path d="M19 8c2 .4 3 1.5 3.2 3.2"/></svg>';
   }
   function lyricsSvg(size) {
     var s = size || 22;
