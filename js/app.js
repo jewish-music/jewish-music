@@ -5153,42 +5153,11 @@
     App.catalog.load().then(function () {
       App.player = new window.JMPlayer(App.store);
       App.player.init();
-      // jm-v218: the watch / lock-screen media buttons did nothing. The
-      // WebPlayer sets navigator.mediaSession handlers that call the WEB
-      // player, but in the APK the NATIVE player is the one playing — so
-      // the buttons called a player that was not playing. The native
-      // MediaSession was removed in v1.4 (it crashed the app), so the
-      // web Media Session API is the only bridge to the watch: set it
-      // here, once, on App.player (the real active player), AFTER the
-      // WebPlayer's constructor so these handlers win.
-      App._setupMediaSession = function () {
-        try {
-          if (!('mediaSession' in navigator) || !navigator.mediaSession) return;
-          var ms = navigator.mediaSession;
-          ms.setActionHandler('play', function () { try { App.player.resume(); } catch (e) {} });
-          ms.setActionHandler('pause', function () { try { App.player.pause(); } catch (e) {} });
-          ms.setActionHandler('previoustrack', function () { try { App.player.prev(); } catch (e) {} });
-          ms.setActionHandler('nexttrack', function () { try { App.player.next(); } catch (e) {} });
-          App._updateMediaSession();
-        } catch (e) {}
-      };
-      App._updateMediaSession = function () {
-        try {
-          if (!('mediaSession' in navigator) || !navigator.mediaSession) return;
-          var ms = navigator.mediaSession;
-          var cur = App.player && App.player.current;
-          if (cur) {
-            ms.metadata = new MediaMetadata({
-              title: cur.title || 'Jewish Music',
-              artist: cur.artist || '',
-              album: cur.album || '',
-              artwork: [{ src: 'https://i.ytimg.com/vi/' + cur.videoId + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
-            });
-          }
-          try { ms.playbackState = (App.player && App.player.playing) ? 'playing' : 'paused'; } catch (e2) {}
-        } catch (e) {}
-      };
-      App._setupMediaSession();
+      // jm-v222: the WebView media session is REMOVED. It was added in
+      // jm-v218 as a fix attempt, but it creates a SECOND media session
+      // that competes with the native MusicService session — the watch
+      // can end up talking to the WebView session instead of the native
+      // session that v1.43 fixed. One session only: the native one.
       // jm-v161 (integration): restore the Up Next queue from the store
       // (Stream C persists it there; Stream H syncs it across devices).
       // Without this, a synced/restored queue never showed on the queue
@@ -5225,7 +5194,6 @@
           App.updateMiniPlayer();
           // jm-v218: keep the watch / lock-screen media session in sync
           // (title, artist, play/pause) so its buttons control the song.
-          try { App._updateMediaSession(); } catch (e) {}
           // Stream H: the queue changed — push it (debounced) so the
           // other device picks it up. syncSoon is a no-op when signed
           // out and only fires 1.5s after the last change.
@@ -5239,7 +5207,6 @@
           if (App.route === 'nowplaying') updateProgressUI();
           App.updateMiniPlayer();
           // jm-v218: play/pause state for the watch / lock screen.
-          try { App._updateMediaSession(); } catch (e) {}
         } else if (ev.type === 'error') toast(ev.message || 'Could not play this song.');
         else if (ev.type === 'saveFile') {
           if (ev.status === 'done') toast('Saved to Downloads: ' + (ev.filename || '') + (ev.videoOnly ? ' (video only, no sound)' : ''));
