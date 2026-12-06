@@ -47,6 +47,11 @@
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
   function thumb(song) { return song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'); }
+  // jm-v220: the big Now Playing art needs the 1280x720 maxres image —
+  // on a retina phone screen even the 480px hqdefault looks blurry when
+  // stretched to fill the art box. Falls back to hqdefault when a video
+  // has no maxres image (older/low-res uploads).
+  function thumbBig(song) { return 'https://i.ytimg.com/vi/' + song.videoId + '/maxresdefault.jpg'; }
   // v1.18: drawn SVG heart (Bobov Friends, 2026-11-22) — the text ♥/♡
   // hearts render spindly in the phone's font. Filled pink when fav.
   function heartSvg(fav, size) {
@@ -3179,7 +3184,7 @@
     var html = '<div class="np-box' + (isVideo ? ' video-active' : '') + '" id="np-box">' +
       (isVideo
         ? '<div class="ytwrap" id="np-ytwrap"></div>'
-        : '<img class="art" src="' + esc(thumb(song)) + '" alt="">') +
+        : '<img class="art" src="' + esc(thumbBig(song)) + '" onerror="this.onerror=null;this.src=\'' + esc(thumb(song)) + '\'" alt="">') +
       // v1.24: tap zone over the art/video (the YouTube iframe swallows
       // taps, so this layer catches them): tap toggles the controls,
       // double-tap left/right skips ∓10s. Nothing sits on the artwork —
@@ -3314,14 +3319,20 @@
     var p = App.player;
     if (!p) return; // v1.36 (#61): called from player events / render before the player exists
     var seek = $('#np-seek');
+    // jm-v220: the duration showed 0:00 / 0:00 for 10-15 seconds while
+    // the stream resolved (the player reports no duration until the
+    // stream loads). The catalog already knows the length, so show that
+    // until the player reports the real one.
+    var catDur = (p.current && p.current.duration) || 0;
+    var showDur = p.duration || catDur;
     if (seek) {
-      var dur = Math.max(1, Math.round(p.duration || 0));
+      var dur = Math.max(1, Math.round(showDur || 0));
       seek.max = dur;
       if (document.activeElement !== seek) seek.value = Math.round(p.position || 0);
       seek.style.setProperty('--fill', ((p.position / dur) * 100) + '%');
     }
     var pos = $('#np-pos'); if (pos) pos.textContent = fmtDur(p.position);
-    var durEl = $('#np-dur'); if (durEl) durEl.textContent = fmtDur(p.duration);
+    var durEl = $('#np-dur'); if (durEl) durEl.textContent = fmtDur(showDur);
     // v1.24: the sleep countdown lives ON the sleep button — the minutes
     // left for a minute timer, or "song" for End of current song.
     var scd = $('#sleep-cd');
