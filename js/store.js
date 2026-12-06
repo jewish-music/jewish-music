@@ -555,7 +555,9 @@
     });
     // jm-v204: holiday mode — when a holiday is on (Chanukah, Purim,
     // Pesach, Sukkot, from the Hebrew calendar), its songs get a mix.
-    // It appears in Smart Mixes only while the holiday lasts.
+    // It appears in Smart Mixes only while the holiday lasts, FIRST
+    // in the row (jm-v214: it was buried after the occasion mixes,
+    // so he could not see it on Chanukah).
     try {
       var hol = (typeof window !== 'undefined' && window.HebrewCal) ? HebrewCal.holiday(new Date()) : null;
       if (hol) {
@@ -563,7 +565,7 @@
           var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
           return hol.kw.test(hay);
         });
-        if (hpool.length >= 3) mixes.push({ id: 'mix-holiday-' + hol.key, title: hol.title, sub: hol.sub, emoji: '✦', songs: seededOrder(hpool, 'holiday:' + hol.key + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
+        if (hpool.length >= 3) mixes.unshift({ id: 'mix-holiday-' + hol.key, title: hol.title, sub: hol.sub, emoji: '✦', songs: seededOrder(hpool, 'holiday:' + hol.key + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
       }
     } catch (e) {}
     // Fallback when there is no history yet: a starter mix from the whole catalog.
