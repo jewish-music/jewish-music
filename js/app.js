@@ -72,11 +72,17 @@
   }
   function queueSvg(size) {
     var s = size || 22;
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11"/><path d="M3 12h11"/><path d="M3 18h7"/><circle cx="17" cy="18" r="2.2" fill="currentColor" stroke="none"/><path d="M19.2 18V8.5"/><path d="M19.2 8.5c-2.2.6-3.2 1.7-3.4 3.2"/></svg>';
+    // jm-v215 fix: the note was half-missing — the flag curved LEFT
+    // (wrong side for a stem-up note) so it read as half a note. Now a
+    // complete eighth note: slanted head, stem up, flag hooking RIGHT.
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11"/><path d="M3 12h11"/><path d="M3 18h6"/><ellipse cx="16.8" cy="17.8" rx="2.4" ry="1.9" transform="rotate(-18 16.8 17.8)" fill="currentColor" stroke="none"/><path d="M19.2 17.8V8"/><path d="M19.2 8c2.2.4 3.2 1.6 3.4 3.4"/></svg>';
   }
   function lyricsSvg(size) {
     var s = size || 22;
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 12.5h8"/><path d="M8 15.5h5"/></svg>';
+    // jm-v215 fix: the bottom line sat on the bubble's bottom edge
+    // (y 15.5 + stroke reached y 16.5, edge at 17). Lines moved up so
+    // the last one has clear space all around.
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8"/><path d="M8 11.5h8"/><path d="M8 14.5h5"/></svg>';
   }
   // jm-v215: Now Playing bottom row icons (his screenshot, 2026-12-06) —
   // shuffle / repeat move up to the transport row, sleep + speed join
@@ -256,12 +262,18 @@
       navigator.share({ files: [file] }).catch(function () {});
       return;
     }
-    // No share sheet with files — download the PNG instead.
+    // No share sheet with files — download the PNG, then SHOW it, so he
+    // can see it and share it (he tapped Share as card, got only a
+    // "saved" toast, and could not find the file anywhere).
     try {
+      var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = fileName; a.click();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
-      toast('Card saved as image');
+      a.href = url; a.download = fileName; a.click();
+      showSheet('<h3 style="margin-bottom:10px">Your card</h3>' +
+        '<div style="text-align:center"><img src="' + url + '" style="max-width:100%;border-radius:12px" alt="Share card"></div>' +
+        '<div style="color:var(--muted);text-align:center;margin-top:10px">Saved to Downloads — long-press the picture to share or save it.</div>');
+      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+      toast('Card saved to Downloads');
     } catch (e) { toast('Could not save the card'); }
   }
   function shareSongCard(song) {
@@ -1594,8 +1606,12 @@
     // so find the button by its data-action.)
     if (action === 'toggle-shuffle') { App.player.setShuffle(!App.player.shuffle); var _sb = document.querySelector('[data-action="toggle-shuffle"]'); if (_sb) _sb.classList.toggle('on', App.player.shuffle); return; }
     if (action === 'toggle-repeat') {
-      var next = App.player.repeat === 'off' ? 'all' : 'off';
-      App.player.setRepeat(next); var _rb = document.querySelector('[data-action="toggle-repeat"]'); if (_rb) { _rb.classList.toggle('on', next !== 'off'); _rb.innerHTML = '↻'; } return;
+      // jm-v215 fix: this used to wipe the drawn repeat icon and put the
+      // thin text '↻' back in (so the button shrank to a small faint
+      // arrow when tapped). Keep the drawn icon, and cycle off → all →
+      // one → off so repeat-one (and its little 1 badge) is reachable.
+      var next = App.player.repeat === 'off' ? 'all' : (App.player.repeat === 'all' ? 'one' : 'off');
+      App.player.setRepeat(next); var _rb = document.querySelector('[data-action="toggle-repeat"]'); if (_rb) { _rb.classList.toggle('on', next !== 'off'); _rb.innerHTML = repeatSvg(24) + (next === 'one' ? '<span class="rep1">1</span>' : ''); } return;
     }
     if (action === 'toggle-mode') {
       if (App.store.get('blockVideos')) { toast('Videos are blocked'); return; }
