@@ -218,7 +218,7 @@
   function fixThumb(a) {
     if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
       var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
-      if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
+      if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
     }
     return a.thumb || '';
   }
