@@ -52,7 +52,7 @@
         title: this.current.title || 'Jewish Music',
         artist: this.current.artist || '',
         album: this.current.album || '',
-        artwork: [{ src: 'https://i.ytimg.com/vi/' + this.current.videoId + '/mqdefault.jpg', sizes: '320x180', type: 'image/jpeg' }]
+        artwork: [{ src: 'https://i.ytimg.com/vi/' + this.current.videoId + '/hqdefault.jpg', sizes: '320x180', type: 'image/jpeg' }]
       });
     } catch (e) { /* ignore */ }
   };
@@ -285,7 +285,7 @@
     this._precachedId = videoId;
     try {
       var img = new Image();
-      img.src = 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg';
+      img.src = 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg';
     } catch (e) {}
     try {
       fetch('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json', { mode: 'cors' }).catch(function () {});
@@ -353,7 +353,7 @@
       var results = d.songs.map(function (s) {
         return {
           videoId: s.videoId, title: s.title, artist: s.channel || artist || '',
-          thumb: 'https://i.ytimg.com/vi/' + s.videoId + '/mqdefault.jpg'
+          thumb: 'https://i.ytimg.com/vi/' + s.videoId + '/hqdefault.jpg'
         };
       });
       self.onEvent({ type: 'searchNewSongs', results: results });
