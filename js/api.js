@@ -231,7 +231,14 @@
         if (payload && payload.exp) expMs = payload.exp * 1000;
       }
     } catch (e) {}
-    if (expMs && expMs > Date.now() + 60000) return Promise.resolve(true);
+    // jm-v226: refresh EARLY — the old code only refreshed when the
+    // token had under 60 seconds left, so a token that expired while
+    // the app sat closed (or between calls) died and the refresh token
+    // could already be stale too. Refresh when under 30 minutes are
+    // left, so the sign-in stays alive as long as the app is opened
+    // regularly. The user should stay signed in for good unless he
+    // signs out.
+    if (expMs && expMs > Date.now() + 1800000) return Promise.resolve(true);
     return self._refreshAccess().then(function (ok) {
       if (ok) return true;
       if (self._refreshFail === 'invalid') return false; // already cleared
