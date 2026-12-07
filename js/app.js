@@ -3826,7 +3826,7 @@
             // v1.24 (Task M): disable / enable + delete (delete asks first).
             '<button class="btn ghost" data-action="admin-toggle-disable" data-u="' + esc(x.username) + '">' + (x.disabled ? 'Enable account' : 'Disable account') + '</button>' +
             '<button class="btn danger" data-action="admin-delete-user" data-u="' + esc(x.username) + '">Delete account</button></div></div>';
-        }).join('') : '<div class="empty">No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.') + '</div>') + '</div>' +
+        }).join('') : '<div class="empty">' + (App._adminUsersFailed ? 'Could not load accounts — your sign-in expired. Sign out and sign back in once to load them.' : 'No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.')) + '</div>') + '</div>' +
         '<div class="group"><h3>Everyone</h3>' +
         '<div class="setrow"><span class="mid"><span class="t">Require Login</span><span class="s">OFF: anyone can open and play. ON: a username and password is needed first.</span></span>' + toggleHTML('requireLogin', st.get('requireLogin')) + '</div>' +
         // v1.24 (Task M): global Default Max Devices for new accounts.
@@ -3922,6 +3922,14 @@
     // sees only the sign-in page, so there is nothing to load for them.
     var cu = App.store.get('user');
     if (!cu || !cu.isAdmin) return;
+    // jm-v225: the sign-in is supposed to stay — but the access token
+    // lasts 1 hour and the refresh can fail (invalid refresh token),
+    // which left the list showing "Pulling from the server…" forever
+    // with no accounts and no explanation. Validate first so a dead
+    // session shows a clear sign-in message instead of a stuck spinner.
+    App.api.validateSession().then(function (ok) {
+      if (!ok) { App._adminUsersFailed = 'session'; if (App.route === 'admin') App.render(); return; }
+      App._adminUsersFailed = null;
     if (App.api.connected()) {
       App.api.adminUsers().then(function (r) {
         if (r && !r.error && Array.isArray(r)) {
@@ -3935,7 +3943,13 @@
               (old[i].maxDevices || 0) === (u.maxDevices || 0);
           });
           App._adminUsers = r;
+          App._adminUsersFailed = null;
           if (!same && App.route === 'admin') App.render();
+        } else if (r === null || (r && r.error)) {
+          // The fetch failed (bad/expired session) — mark it so the
+          // Users tab says so plainly instead of "Pulling…" forever.
+          App._adminUsersFailed = 'load';
+          if (App.route === 'admin') App.render();
         }
       });
     }
@@ -3961,6 +3975,7 @@
         }
       });
     }
+    });
   };
 
   /* ---------- extra actions (second delegation layer) ---------- */
