@@ -5200,7 +5200,13 @@
     App.render();
     var ld0 = document.getElementById('loading');
     if (ld0) ld0.style.display = 'none';
-    App.catalog.load().then(function () {
+    // jm-v224: the admin app does not play music and does not need the
+    // 9 MB song/lyrics catalog to show the Users / Sign-ups tabs, so
+    // skip the catalog load + player here. It was sitting on the logo
+    // for 10-15 seconds while 29,118 songs and 3,678 lyrics
+    // downloaded. The Lyrics tab works without the catalog (it is a
+    // plain form; the save updates the in-memory copy when loaded).
+    if (!window.JM_ADMIN_APP) App.catalog.load().then(function () {
       App.player = new window.JMPlayer(App.store);
       App.player.init();
       // jm-v222: the WebView media session is REMOVED. It was added in
