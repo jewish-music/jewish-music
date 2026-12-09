@@ -53,6 +53,7 @@
     audioQualityWifi: 'high', audioQualityMobile: 'medium',
     dataSaver: false, offlineOnly: false, wifiOnlyDownloads: false,
     acapellaOnly: false, autoSefira: true, // jm-v204: autoSefira turns Acapella Only on by itself during Sefirat HaOmer and the Three Weeks
+    noAcapella: false, // jm-v227: hide vocal & acapella tracks (only songs with instruments). Off (both flags false) shows everything.
     autoQueue: true, keepAwake: false,
     // Stream C: keep playing similar songs when a list ends. The native
     // player already auto-queues (PlayerManager.autoQueueMore, driven by
@@ -304,11 +305,19 @@
   // and turning it on always turns the filter on; turning the automatic
   // mode off in Settings stops the date-based part.
   Store.prototype.acapellaEffective = function () {
+    // jm-v227: an explicit No Acapella choice wins over the automatic
+    // Sefira mode — it never forces Acapella Only on.
+    if (this.data.noAcapella) return false;
     if (this.data.acapellaOnly) return true;
     if (this.data.autoSefira === false) return false;
     try {
       return !!(window.HebrewCal && HebrewCal.inSefiraOrThreeWeeks(new Date()));
     } catch (e) { return false; }
+  };
+
+  // jm-v227: No Acapella is a manual switch only — no automatic mode.
+  Store.prototype.noAcapellaEffective = function () {
+    return !!this.data.noAcapella;
   };
 
   // --- history / Smart Mixes ---
