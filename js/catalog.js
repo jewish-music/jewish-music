@@ -321,15 +321,21 @@
   // genre is NOT used — a choir artist's unmarked songs may still have
   // instruments, and "whatever says acapella, that's what it is".
   Catalog.prototype.acapellaOnly = false;
+  // jm-v227: No Acapella — when on, vocal/acapella tracks are hidden
+  // (only songs with instruments pass). Off (both flags false) shows
+  // everything. Same strict per-song title match as Acapella Only.
+  Catalog.prototype.noAcapella = false;
   Catalog.prototype._passesAcapella = function (s) {
-    if (!this.acapellaOnly) return true;
     var t = ((s.title || '') + ' ' + (s.album || '') + ' ' + (s.search || '')).toLowerCase();
     // "vocal" alone missed "Vocals" and "Vocally" — songs marked
     // "(Vocals Only)", "(Vocals)" or "(Vocally)" were hidden when
     // Acapella Only was on even though they ARE vocal-only. His rule:
     // any song marked vocal-only or acapella stays on, whatever genre
     // its artist is in. The artist genre is still NOT used here.
-    return /\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(t);
+    var isAcap = /\b(acapella|acappella|a cappella|vocal|vocals|vocally)\b/.test(t);
+    if (this.noAcapella) return !isAcap;
+    if (!this.acapellaOnly) return true;
+    return isAcap;
   };
   Catalog.prototype.songById = function (videoId) {
     for (var i = 0; i < this.songs.length; i++) if (this.songs[i].videoId === videoId) return this.songs[i];
@@ -387,7 +393,7 @@
   }
   Catalog.prototype.visibleSongs = function (voiceFilter, hiddenIds, hiddenSingers) {
     var self = this;
-    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
+    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + (this.noAcapella ? 'H' : '') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
     if (this._visKey === key && this._visCache) return this._visCache.slice();
     // Dedupe by videoId: the same song can be listed under two artists
     // (a duet, or the same song in music.json and women.json), which put
@@ -413,7 +419,7 @@
   Catalog.prototype._vidsKey = null;
   Catalog.prototype._vidsCache = null;
   Catalog.prototype.visibleVideosSorted = function (voiceFilter, hiddenIds, hiddenSingers) {
-    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
+    var key = (voiceFilter || '') + '|' + (this.acapellaOnly ? '1' : '0') + (this.noAcapella ? 'H' : '') + '|' + _visFingerprint(hiddenIds) + '|' + _visFingerprint(hiddenSingers);
     if (this._vidsKey === key && this._vidsCache) return this._vidsCache;
     var self = this;
     var out = this.visibleSongs(voiceFilter, hiddenIds, hiddenSingers).filter(function (s) { return self.realVideos.has(s.videoId); });
