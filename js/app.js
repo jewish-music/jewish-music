@@ -631,7 +631,7 @@
     // jm-v204: the effective Acapella Only is re-checked on every render,
     // so the Sefira / Three Weeks mode switches on or off by itself when
     // the date changes — no restart needed. Cheap (pure date math).
-    try { if (App.store && App.catalog) App.catalog.acapellaOnly = App.store.acapellaEffective(); } catch (e) {}
+    try { if (App.store && App.catalog) App.catalog.acapellaOnly = App.store.acapellaEffective(); App.catalog.noAcapella = App.store.noAcapellaEffective(); } catch (e) {}
     // Admin lives ONLY in the separate JM Admin app (admin.html sets
     // window.JM_ADMIN_APP). The regular app has no admin panel at all —
     // an #/admin link there goes Home.
@@ -1552,6 +1552,19 @@
       toast(n ? ('Downloading ' + n + ' song' + (n === 1 ? '' : 's') + ' for offline…') : 'Already downloaded');
       exitSelectMode(); App.render(); return;
     }
+    if (action === 'play-artist') {
+      // jm-v227: Play on a singer's page — plays THIS singer's songs in
+      // order from the top. The old Play used the generic play-all,
+      // which plays App._lastList — a global any page can overwrite —
+      // so it could play other singers' songs instead.
+      var pSongs = App.catalog.artistSongs(d.artist);
+      if (!pSongs.length) { toast('No songs for this singer'); return; }
+      if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
+      App._lastList = pSongs;
+      App.player.playSong(pSongs[0], pSongs);
+      App.go('nowplaying'); return;
+    }
     if (action === 'shuffle-artist') {
       // v1.24 (Task N): Shuffle on the artist page.
       var shSongs = App.catalog.artistSongs(d.artist);
@@ -1850,6 +1863,16 @@
       // bridge method returns undefined even when it EXISTS and ran,
       // so detect the bridge by method existence, not by return value
       // (the old check called checkForUpdate twice in the APK).
+      // jm-v227: if we ALREADY know an update is available, install it
+      // now instead of checking again — the old flow only ever said
+      // "a new version is available" and never installed anything.
+      if (App._updateAvailable && App._updateVersion) {
+        if (App.installUpdate()) return;
+      }
+      // jm-v227: remember the user asked for the update, so when the
+      // check comes back saying one is available, it installs instead
+      // of just toasting "a new version is available" again.
+      App._updateRequested = true;
       var hasBridge = false;
       try { hasBridge = !!(App.player && App.player.backend && typeof App.player.backend.checkForUpdate === 'function'); } catch (e) {}
       if (!hasBridge) { try { hasBridge = !!(window.JM && typeof window.JM.checkForUpdate === 'function'); } catch (e) {} }
@@ -2011,6 +2034,27 @@
       // version.json carries versionName/versionCode (not "version").
       if (d && (d.versionName || d.version)) newer(d.versionName || d.version);
     }).catch(function () {});
+  };
+  // jm-v227: download the update found by the last check and install it
+  // (native Updater.downloadAndInstall). Returns true when the install
+  // was started. The old flow never called this — tapping Update only
+  // re-checked and toasted "a new version is available" again.
+  App.installUpdate = function () {
+    var started = false;
+    try {
+      if (App.player && App.player.backend && typeof App.player.backend.downloadAndInstallUpdate === 'function') {
+        App.player._call('downloadAndInstallUpdate'); started = true;
+      }
+    } catch (e) {}
+    if (!started) {
+      try {
+        if (window.JM && typeof window.JM.downloadAndInstallUpdate === 'function') {
+          window.JM.downloadAndInstallUpdate(); started = true;
+        }
+      } catch (e) {}
+    }
+    if (started) toast('Downloading update…');
+    return started;
   };
 
   function playAllBtn(label) {
@@ -2358,8 +2402,11 @@
       '<div style="color:var(--muted);margin-top:4px">' + esc(a.h || '') + ' • ' + esc(a.g || '') + ' • ' + all.length + ' songs</div></div>' +
       // v1.24 (Task N): Shuffle on the artist page — plays the artist's
       // songs in a random order. Play plays them in order (same list).
+      // jm-v227: Play uses play-artist (this singer's songs, in order),
+      // not the generic play-all (App._lastList, which any page can
+      // overwrite, so it could play other singers' songs).
       '<div style="display:flex;gap:10px;margin:14px 0 4px">' +
-      '<button class="btn" style="flex:1" data-action="play-all">▶ Play</button>' +
+      '<button class="btn" style="flex:1" data-action="play-artist" data-artist="' + esc(a.id) + '">▶ Play</button>' +
       '<button class="btn ghost" style="flex:1" data-action="shuffle-artist" data-artist="' + esc(a.id) + '">🔀 Shuffle</button></div>';
     if (albums.length) {
       h += '<div class="sec">' + secHead('Albums — newest first') + '<div class="grid2">' + albums.map(function (al) {
@@ -2474,6 +2521,7 @@
     { label: 'Audio & Equalizer', sub: 'Presets, custom sliders', group: 'Playback & Audio', nav: 'eq' },
     { label: 'Stream sources', sub: 'WEB_REMIX, TVHTML5, visionOS', group: 'Playback & Audio', nav: 'sources' },
     { label: 'Sefira / Acapella Only', sub: 'Show vocal & acapella tracks only', group: 'Kosher Filters & PIN Locks', key: 'acapellaOnly' },
+    { label: 'No Acapella', sub: 'Hide vocal & acapella tracks', group: 'Kosher Filters & PIN Locks', key: 'noAcapella' },
     { label: "Women & Mixed Voices", sub: 'Women’s voices filter', group: 'Kosher Filters & PIN Locks', key: 'voiceFilterToggle' },
     { label: 'Block Videos', sub: 'Hide the Videos tab and play audio only', group: 'Kosher Filters & PIN Locks', key: 'blockVideos' },
     { label: 'Change Filter PIN', sub: 'PIN for changing filters', group: 'Kosher Filters & PIN Locks', key: 'pin-setup' },
@@ -2583,7 +2631,7 @@
     var lyr = App.catalog.searchLyrics(q, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
     // v1.22: when Acapella Only is on, most singers are hidden — say so,
     // or a plain singer like Chaim Horowitz looks "missing" with no clue why.
-    if (!res.length && !lyr.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.' + (App.catalog.acapellaOnly ? '<br>Acapella Only is on — turn it off in Settings to see every singer.' : '') + '</div>';
+    if (!res.length && !lyr.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.' + (App.catalog.acapellaOnly ? '<br>Acapella Only is on — turn it off in Settings to see every singer.' : (App.catalog.noAcapella ? '<br>No Acapella is on — turn it off in Settings to see every singer.' : '')) + '</div>';
     var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
       return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
     }).slice(0, 5);
@@ -3558,6 +3606,9 @@
     // in applySetting) — this row only toggles it, the logic is untouched.
     var kf = '';
     kf += row('Sefira / Acapella Only', 'Show vocal &amp; acapella tracks only', toggleHTML('acapellaOnly', st.get('acapellaOnly')));
+    // jm-v227: No Acapella — hide vocal & acapella tracks. Both switches
+    // off shows everything.
+    kf += row('No Acapella', 'Hide vocal &amp; acapella tracks', toggleHTML('noAcapella', st.get('noAcapella')));
     // jm-v204: automatic Sefira / Three Weeks mode — Acapella Only turns
     // on by itself on those dates (16 Nisan to 5 Sivan, 17 Tammuz to 9
     // Av). The row says so while it is on. The manual switch above still
@@ -4788,8 +4839,12 @@
     // It used to be stored and pushed to native, where nothing read it.
     // jm-v204: the flag is the EFFECTIVE value — the manual switch, or
     // the automatic Sefira / Three Weeks mode when those dates are on.
-    if (key === 'acapellaOnly' || key === 'autoSefira') {
-      App.catalog.acapellaOnly = App.store.acapellaEffective();
+    if (key === 'acapellaOnly' || key === 'noAcapella' || key === 'autoSefira') {
+      // jm-v227: Acapella Only and No Acapella are opposites — turning
+      // one on turns the other off. Both off shows everything.
+      if (key === 'acapellaOnly' && checked) { App.store.data.noAcapella = false; }
+      if (key === 'noAcapella' && checked) { App.store.data.acapellaOnly = false; }
+      App.catalog.acapellaOnly = App.store.acapellaEffective(); App.catalog.noAcapella = App.store.noAcapellaEffective();
       App.render();
     }
     // The Require Login toggle is the admin's global setting — sync it to the backend.
@@ -5249,7 +5304,7 @@
       // toggle used to be a dead switch) and the admin's per-user locks
       // for a restored sign-in. jm-v204: the effective value includes
       // the automatic Sefira / Three Weeks mode.
-      App.catalog.acapellaOnly = App.store.acapellaEffective();
+      App.catalog.acapellaOnly = App.store.acapellaEffective(); App.catalog.noAcapella = App.store.noAcapellaEffective();
       if (App.store.get('user')) App.applyUserLocks();
       // v1.16: push the car library so Android Auto shows real songs
       // even before anything has played (native shows the queue when
@@ -5293,12 +5348,20 @@
           if (ev.available) {
             App._updateAvailable = true; App._updateVersion = ev.versionName || '';
             App._updateDismissed = false;
+            // jm-v227: the user tapped Update — install it now instead of
+            // just saying a new version is available. (On boot, when no
+            // update was asked for, only the banner shows.)
+            if (App._updateRequested) {
+              App._updateRequested = false;
+              if (App.installUpdate()) return;
+            }
             toast('A new version' + (ev.versionName ? ' (' + ev.versionName + ')' : '') + ' is available');
             if (App.route === 'home') App.render();
           } else {
             // jm-v168: already on the newest version — the banner must
             // go away, not stay there telling him to update.
             App._updateAvailable = false; App._updateVersion = '';
+            App._updateRequested = false;
             toast(ev.message || "You're on the latest version");
             if (App.route === 'home') App.render();
           }
