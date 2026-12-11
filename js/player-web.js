@@ -157,6 +157,11 @@
     this._loadedVideoId = videoId;
     if (start > 0) this.player.loadVideoById(videoId, start);
     else this.player.loadVideoById(videoId);
+    // jm-v228: loadVideoById alone does not start playback in Chromium /
+    // Electron when the player lives in the hidden holder — the video
+    // stays UNSTARTED (time 0:00) even on a real tap. An explicit
+    // playVideo() right after forces it to start.
+    try { this.player.playVideo(); } catch (e) {}
     if (isNew) { this._emit('track', {}); this._updateMediaSession(); }
     // Stream F (21): start resolving the next song in the queue now.
     var _nxt = this.queue[(this.index + 1) % this.queue.length];
