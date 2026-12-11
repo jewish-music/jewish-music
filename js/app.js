@@ -732,7 +732,7 @@
         var _ytEl = document.getElementById('yt-player');
         if (_wrap && _ytEl && _ytEl.parentNode === _wrap) {
           var _holder = document.getElementById('yt-holder');
-          if (!_holder) { _holder = document.createElement('div'); _holder.id = 'yt-holder'; _holder.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;left:-9999px;top:0'; document.body.appendChild(_holder); }
+          if (!_holder) { _holder = document.createElement('div'); _holder.id = 'yt-holder'; _holder.style.cssText = 'position:fixed;width:320px;height:180px;overflow:hidden;pointer-events:none;left:-9999px;top:0'; document.body.appendChild(_holder); }
           App.player._web._ensurePlayerIn(_holder);
         }
       } catch (e) {}
