@@ -4,7 +4,7 @@
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v228';
+var CACHE = 'jm-v229';
 
 var DATA_URLS = [
   'data/music.json',
@@ -70,16 +70,22 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   if (isData(url)) {
-    // Data chunks are large and versioned per release: cache-first.
+    // jm-v229: data network-first (was cache-first, so web users kept
+    // a stale catalog until the cache name changed). cache:'no-cache'
+    // revalidates past GitHub Pages' max-age=600 — 304 when unchanged,
+    // fresh data when it changed — with the cached copy as the
+    // offline fallback, same pattern as the shell below.
     event.respondWith(
-      caches.match(req).then(function (hit) {
-        if (hit) return hit;
-        return fetch(req).then(function (res) {
-          if (res && res.ok) {
-            var copy = res.clone();
-            caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-          }
-          return res;
+      fetch(req, { cache: 'no-cache' }).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req).then(function (hit) {
+          if (hit) return hit;
+          return new Response('', { status: 503, statusText: 'Offline' });
         });
       })
     );
