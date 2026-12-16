@@ -46,7 +46,15 @@
     var m = Math.floor(sec / 60), s = sec % 60;
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
-  function thumb(song) { return song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'); }
+  // jm-v230: hqdefault is 480x360 with black bars baked in top/bottom
+  // (the art is the middle 480x270), so cover into a square box showed
+  // letterbox bars ("the pictures don't fill the box"). Small thumbs use
+  // mqdefault (320x180, true 16:9, no bars) and fill their box. Big
+  // square cards keep hqdefault via thumbCard and CSS scale-crops the
+  // bars (see app.css), staying sharper than mq at card size.
+  function thumb(song) { return (song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/mqdefault.jpg')).replace('/hqdefault.jpg', '/mqdefault.jpg'); }
+  function thumbCard(song) { return (song.thumb || ('https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg')).replace('/mqdefault.jpg', '/hqdefault.jpg'); }
+  function thumbSmallUrl(u) { return String(u || '').replace('/hqdefault.jpg', '/mqdefault.jpg'); }
   // jm-v220: the big Now Playing art needs the 1280x720 maxres image —
   // on a retina phone screen even the 480px hqdefault looks blurry when
   // stretched to fill the art box. Falls back to hqdefault when a video
@@ -388,7 +396,7 @@
   }
   function vCard(song) {
     return '<div class="vcard' + (App._selected[song.videoId] ? ' sel' : '') + '"><button style="display:block;width:100%;text-align:left" data-play="' + esc(song.videoId) + '">' +
-      '<span class="thumb"><img loading="lazy" src="' + esc(thumb(song)) + '" alt=""><span class="play"><span>▶</span></span>' +
+      '<span class="thumb"><img loading="lazy" src="' + esc(thumbCard(song)) + '" alt=""><span class="play"><span>▶</span></span>' +
       (App._selectMode ? '<span class="selbox' + (App._selected[song.videoId] ? ' on' : '') + '">' + (App._selected[song.videoId] ? '✓' : '') + '</span>' : '') +
       (App.store.isDownloaded(song.videoId) ? '<span class="dlmark-card" title="Downloaded">⬇</span>' : '') + '</span>' +
       '<span class="t" style="display:block">' + esc(song.title) + '</span>' +
@@ -479,7 +487,7 @@
   function artistCard(a) {
     // No ring around the photo — plain circle only.
     return '<div class="acard"><button style="width:100%" data-singer="' + esc(a.id) + '">' +
-      '<img class="acirc" loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'">' +
+      '<img class="acirc" loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'">' +
       '<span class="n" style="display:block">' + esc(a.n) + '</span></button></div>';
   }
   function secHead(title, listRoute) {
@@ -492,11 +500,11 @@
   // first 4 song thumbs when there are 4+, else the top song's art, else emoji.
   function mixCover(m, c) {
     var songs = (m.songs || []).map(function (id) { return c.songById(id); }).filter(Boolean);
-    var thumbs = songs.slice(0, 4).map(function (s) { return thumb(s); });
+    var thumbs = songs.slice(0, 4).map(function (s) { return thumbCard(s); });
     var inner = '';
     if (thumbs.length >= 4) {
       inner = '<span class="collage">' + thumbs.map(function (t) {
-        return '<img loading="lazy" src="' + esc(t) + '" alt="">';
+        return '<span class="cell"><img loading="lazy" src="' + esc(t) + '" alt=""></span>';
       }).join('') + '</span>';
     } else if (thumbs.length) {
       inner = '<img loading="lazy" src="' + esc(thumbs[0]) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">';
@@ -1944,7 +1952,7 @@
   // round play button top-right, title + subtitle overlaid at the bottom.
   function mixCardLarge(m, c, tag) {
     var songs = (m.songs || []).map(function (id) { return c.songById(id); }).filter(Boolean);
-    var cover = songs.length ? thumb(songs[0]) : '';
+    var cover = songs.length ? thumbCard(songs[0]) : '';
     // jm-v204: the song count in gold in front of the subtitle, e.g.
     // "20 songs · Because you listen to 8th Day". A subtitle that
     // already starts with its own count ("12 songs you loved") is left
@@ -2140,7 +2148,7 @@
     h += '<div class="sec">' + secHead('Latest Releases', 'list/latest') +
       rowX(latest.map(function (s) {
         return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(s.videoId) + '">' +
-          '<span class="thumb"><img loading="lazy" src="' + esc(thumb(s)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
+          '<span class="thumb"><img loading="lazy" src="' + esc(thumbCard(s)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
           '<span class="t" style="display:block">' + esc(s.title) + '</span>' +
           '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + (s.year || '') + '</span></button></div>';
       }).join('')) + '</div>';
@@ -2326,13 +2334,13 @@
         var gAlbums = c.visibleAlbums().filter(function (al) { return ((c.byId[al.artistId] || {}).g || '') === g; });
         var gArtists = c.visibleArtists(vf, App.store.get('hiddenArtists')).filter(function (a) { return (a.g || '') === g; });
         var gSingles = gs.filter(function (s) { return s.isSingle; });
-        var gh = '<div class="genre-head"><span class="collage">' + gThumbs.map(function (t) { return '<img loading="lazy" src="' + esc(t) + '" alt="">'; }).join('') + '</span>' +
+        var gh = '<div class="genre-head"><span class="collage">' + gThumbs.map(function (t) { return '<span class="cell"><img loading="lazy" src="' + esc(t) + '" alt=""></span>'; }).join('') + '</span>' +
           '<div class="ginfo"><h2>' + esc(g) + '</h2><div class="gsub">' + gs.length.toLocaleString() + ' songs' + (gArtists.length ? ' • ' + gArtists.length + ' artists' : '') + '</div></div>' +
           '<button class="gplay" data-play="' + esc(gs[0].videoId) + '">▶ Play</button></div>';
         if (gArtists.length) {
           gh += '<div class="sec">' + secHead('Artists') +
             '<div class="singers-grid">' + gArtists.map(function (a) {
-              return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+              return '<button class="sgcell" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
             }).join('') + '</div></div>';
         }
         if (gSingles.length) {
@@ -2397,7 +2405,7 @@
     var singles = App.catalog.artistSingles(a.id);
     var all = App.catalog.artistSongs(a.id);
     App._lastList = all;
-    var h = '<div style="text-align:center;padding:10px 0 4px"><img src="' + esc(a.thumb || '') + '" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto">' +
+    var h = '<div style="text-align:center;padding:10px 0 4px"><img src="' + esc(a.thumb || '') + '" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto">' +
       '<h2 style="margin-top:12px;font-size:24px">' + esc(a.n) + '</h2>' +
       '<div style="color:var(--muted);margin-top:4px">' + esc(a.h || '') + ' • ' + esc(a.g || '') + ' • ' + all.length + ' songs</div></div>' +
       // v1.24 (Task N): Shuffle on the artist page — plays the artist's
@@ -2435,7 +2443,7 @@
     // v1.16: guard — an album with no songs used to throw on al.songs[0].
     if (!al.songs.length) return '<div class="empty">No songs in this album yet.</div>';
     App._lastList = al.songs;
-    var h = '<div style="display:flex;gap:16px;align-items:center;padding:8px 0 4px"><img src="' + esc(al.cover) + '" style="width:110px;height:110px;border-radius:14px;object-fit:cover">' +
+    var h = '<div style="display:flex;gap:16px;align-items:center;padding:8px 0 4px"><img src="' + esc(thumbSmallUrl(al.cover)) + '" style="width:110px;height:110px;border-radius:14px;object-fit:cover">' +
       '<div style="min-width:0"><h2 style="font-size:22px;line-height:1.25">' + esc(al.name) + '</h2>' +
       '<div style="color:var(--muted);margin-top:6px">' + esc(al.artist) + '</div>' +
       '<div style="color:var(--muted);margin-top:2px">' + (al.year || '') + ' • ' + al.count + ' songs</div></div></div>' +
@@ -2475,7 +2483,7 @@
     var h = '';
     if ((App.singersLayout || 'grid') === 'grid') {
       h = '<div class="singers-grid">' + list.map(function (a) {
-        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
       }).join('') + '</div>';
     } else {
       var cur = '';
@@ -2483,7 +2491,7 @@
         var L = (a.n || '?').trim().charAt(0).toUpperCase();
         if (!/[A-Z]/.test(L)) L = '#';
         if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
-        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/hqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
+        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
       });
     }
     if (shown < artists.length) {
@@ -2602,7 +2610,7 @@
       }).slice(0, 20);
       if (!al.length) return '<div class="empty">No album matches “' + esc(q) + '”.</div>';
       return '<div class="group"><h3>Albums</h3>' + al.map(function (x) {
-        return '<button class="setrow" data-album="' + esc(x.artistId + '/' + x.name) + '"><img src="' + esc(x.cover) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(x.name) + '</span><span class="s">' + esc(x.artist) + ' • ' + x.count + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
+        return '<button class="setrow" data-album="' + esc(x.artistId + '/' + x.name) + '"><img src="' + esc(thumbSmallUrl(x.cover)) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(x.name) + '</span><span class="s">' + esc(x.artist) + ' • ' + x.count + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
       }).join('') + '</div>';
     }
     if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'videos', 'featured'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
@@ -4648,7 +4656,7 @@
       return { videoId: r.videoId, title: r.title, singer: r.artist, album: '', kind: 'song' };
     }));
     var rows = ns.results.map(function (r) {
-      return '<button class="setrow" data-play="' + esc(r.videoId) + '"><img src="' + esc(r.thumb || ('https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg')) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><span class="mid"><span class="t">' + esc(r.title) + '</span><span class="s">' + esc(r.artist || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
+      return '<button class="setrow" data-play="' + esc(r.videoId) + '"><img src="' + esc(thumbSmallUrl(r.thumb || ('https://i.ytimg.com/vi/' + r.videoId + '/mqdefault.jpg'))) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover"><span class="mid"><span class="t">' + esc(r.title) + '</span><span class="s">' + esc(r.artist || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('');
     showSheet('<h3 style="margin-bottom:6px">New songs found (' + ns.results.length + ')</h3><p style="color:var(--muted);margin-bottom:12px">From YouTube — tap one to play it.</p>' + rows);
   };
