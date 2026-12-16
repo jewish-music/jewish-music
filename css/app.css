@@ -127,7 +127,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 .mediacard{width:224px;flex-shrink:0;scroll-snap-align:start;cursor:pointer;background:var(--card);border-radius:13px;overflow:hidden;border:1px solid rgba(255,255,255,.05);text-align:left}
 .grid2 .mediacard{width:100%}
 .mediacard .mthumb{position:relative;display:block;width:100%;aspect-ratio:16/9;background:#101018;overflow:hidden}
-.mediacard .mthumb img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.8)}
+.mediacard .mthumb img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
 .mediacard .dur-tag{position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.78);font-size:10.5px;font-weight:700;color:#fff}
 .mediacard .mbody{display:block;padding:9px 10px 11px}
 .mediacard .mtitle{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -141,14 +141,14 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 
 /* cards */
 .card{background:var(--card);border-radius:var(--radius);overflow:hidden;text-align:left;width:100%}
-.card img.cover{width:100%;aspect-ratio:1;object-fit:cover;background:var(--card2)}
+.card img.cover{width:100%;aspect-ratio:1;object-fit:cover;object-position:center;transform:scale(1.34);background:var(--card2)}
 .card .ct{padding:10px 12px}
 .card .ct .t{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .ct .s{color:var(--muted);font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vcard{width:168px;position:relative;aspect-ratio:1/1;border-radius:var(--radius);overflow:hidden}
 .vcard button{position:relative;display:block;width:100%;height:100%;padding:0;text-align:left}
 .vcard .thumb{position:absolute;inset:0;display:block;overflow:hidden;background:var(--card2)}
-.vcard .thumb img{width:100%;height:100%;object-fit:cover}
+.vcard .thumb img{width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.34)}
 .vcard .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(0,0,0,.8));z-index:1}
 .vcard .thumb .play{position:absolute;top:10px;right:10px;z-index:2}
 .vcard .thumb .play span{width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
@@ -157,7 +157,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 /* v1.18: big featured video card on the Videos tab */
 .featcard{width:100%;text-align:left}
 .featcard .thumb{display:block;position:relative;border-radius:var(--radius);overflow:hidden;aspect-ratio:16/9;background:var(--card2)}
-.featcard .thumb img{width:100%;height:100%;object-fit:cover}
+.featcard .thumb img{width:100%;height:100%;object-fit:cover;object-position:center}
 .featcard .thumb .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .featcard .thumb .play span{width:56px;height:56px;border-radius:50%;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff}
 .featcard .t{font-weight:700;font-size:17px;margin-top:10px;line-height:1.3}
@@ -170,9 +170,10 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 .mixcard .mcover .big{font-size:44px;line-height:1}
 .mixcard .mcover .mplay{position:absolute;right:10px;bottom:10px;width:42px;height:42px;border-radius:50%;background:var(--pink);color:var(--pink-text);display:flex;align-items:center;justify-content:center;font-size:17px;border:0;padding:0;cursor:pointer}
 /* v1.15: mix covers show real song art, not a blank maroon square. */
-.mixcard .mcover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mixcard .mcover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.34)}
 .mixcard .mcover .collage{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
-.mixcard .mcover .collage img{position:static;width:100%;height:100%;object-fit:cover}
+.mixcard .mcover .collage .cell{position:relative;display:block;overflow:hidden}
+.mixcard .mcover .collage .cell img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.34)}
 .mixcard .t{font-weight:700;margin-top:8px;font-size:14.5px}
 .mixcard .s{color:var(--muted);font-size:12.5px;margin-top:2px}
 
@@ -250,7 +251,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 .genre-head{position:relative;border-radius:20px;overflow:hidden;min-height:190px;display:flex;flex-direction:column;
   justify-content:flex-end;padding:18px;margin:4px 0 18px;background:var(--card)}
 .genre-head .collage{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;opacity:.55}
-.genre-head .collage img{width:100%;height:100%;object-fit:cover;transform:scale(1.3)}
+.genre-head .collage img{width:100%;height:100%;object-fit:cover;object-position:center}
 .genre-head::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(23,18,16,.15),rgba(23,18,16,.85))}
 .genre-head .ginfo{position:relative;z-index:2}
 .genre-head h2{font-size:32px;font-weight:800;line-height:1.1}
@@ -520,7 +521,7 @@ input[type="search"]::-ms-clear{display:none}
 /* Large Smart Mix card: art fills the card, FOR YOU badge top-left, gold
    round play button top-right, title + subtitle overlaid at the bottom. */
 .mixcard-lg{position:relative;width:168px;height:168px;border-radius:var(--radius);overflow:hidden;background:var(--card2);flex:0 0 auto;text-align:left}
-.mixcard-lg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mixcard-lg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;transform:scale(1.34)}
 .mixcard-lg-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;color:var(--muted)}
 .mixcard-lg .mix-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.15) 30%,rgba(0,0,0,.78))}
 .mixcard-lg .mix-tag{position:absolute;top:12px;left:12px;z-index:2;background:rgba(0,0,0,.55);color:#fff;
