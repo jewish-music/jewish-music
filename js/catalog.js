@@ -270,7 +270,7 @@
       self.artists.forEach(function (a) {
         if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
           var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
-          if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+          if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
         }
       });
       self.artists.forEach(function (a) {
@@ -583,7 +583,7 @@
         artist = {
           id: 'ov_' + singer.toLowerCase().replace(/[^a-z0-9]+/g, ''),
           n: singer, h: '', g: '', sex: 'm',
-          thumb: 'https://i.ytimg.com/vi/' + r.videoId + '/hqdefault.jpg',
+          thumb: 'https://i.ytimg.com/vi/' + r.videoId + '/mqdefault.jpg',
           alt: singer, av: r.videoId, songs: []
         };
         artist.g = assignGenre(artist);
