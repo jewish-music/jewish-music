@@ -6,10 +6,75 @@
    => single. Otherwise the song belongs to that album. */
 (function () {
   'use strict';
-  var DATA_PATHS = ['data/', '../data/', '/data/', 'https://jewish-music.github.io/jewish-music/data/'];
+  var LIVE_DATA_BASE = 'https://jewish-music.github.io/jewish-music/data/';
+  var DATA_PATHS = ['data/', '../data/', '/data/', LIVE_DATA_BASE];
+
+  // Shape check for a live payload before it is accepted: a bad or
+  // truncated live file must fall back to the bundled copy, never
+  // brick the app.
+  function validData(rel, data) {
+    if (rel === 'music.json' || rel === 'women.json') {
+      return !!data && typeof data === 'object' &&
+        Array.isArray(data.artists) && data.artists.length > 0;
+    }
+    if (rel === 'real-videos.json') return Array.isArray(data);
+    if (rel === 'lyrics.json') {
+      return !!data && typeof data === 'object' && !Array.isArray(data);
+    }
+    return data != null;
+  }
+
+  // jm-v229: live data FIRST, so catalog updates published to the
+  // website reach APK users with no reinstall (the bundled copy used
+  // to win, so phone users never saw website data updates). Bounded
+  // by a ~4s timeout: a slow or offline network falls back to the
+  // bundled copy below instead of holding the app open. cache:
+  // 'no-cache' revalidates past GitHub Pages' max-age=600.
+  function fetchLiveJSON(rel) {
+    if (typeof fetch !== 'function') return Promise.reject(new Error('no fetch'));
+    var ctrl = null;
+    var opts = { cache: 'no-cache' };
+    try {
+      if (typeof AbortController !== 'undefined') {
+        ctrl = new AbortController();
+        opts.signal = ctrl.signal;
+      }
+    } catch (e) { ctrl = null; }
+    var timer = null;
+    var timeout = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () {
+        if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } }
+        reject(new Error('live data timeout'));
+      }, 4000);
+    });
+    var req = fetch(LIVE_DATA_BASE + rel, opts).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(function (data) {
+      if (!validData(rel, data)) throw new Error('bad live ' + rel);
+      return data;
+    });
+    return Promise.race([req, timeout]).then(function (data) {
+      clearTimeout(timer);
+      return data;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
 
   function fetchJSON(rel) {
-    // In the Android app, read bundled data through the native bridge first:
+    try {
+      return fetchLiveJSON(rel).catch(function () {
+        return fetchBundledOrChain(rel);
+      });
+    } catch (e) {
+      return fetchBundledOrChain(rel);
+    }
+  }
+
+  function fetchBundledOrChain(rel) {
+    // In the Android app, read bundled data through the native bridge:
     // fetch() from a file:///android_asset/ page to a file:// URL does NOT
     // work reliably in WebView — even with setAllowFileAccessFromFileURLs
     // and setAllowUniversalAccessFromFileURLs the catalog still failed with
