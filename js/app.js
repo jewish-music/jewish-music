@@ -3810,7 +3810,7 @@
           // not the raw typed name — "Shloime" stored as-is made _getUid
           // look up a profile that does not exist, so sync never worked.
           var cu = (r.user && r.user.username) || u.trim();
-          App.store.set('user', { username: cu, token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
+          App.store.set('user', { username: cu, token: r.token, refreshToken: r.refreshToken || null, sessionSavedAt: Date.now(), isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
           saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           toast('Signed in as ' + u.trim());
@@ -3875,6 +3875,7 @@
         '<input id="au-maxdev" class="txt" type="number" min="0" placeholder="' + defMax + '">' +
         '<button class="btn block" data-action="admin-create-user">Create account</button></div>' +
         '<div class="group"><h3>Accounts (' + users.length + ')</h3>' +
+        (users.partial ? '<p style="color:var(--muted);line-height:1.5">Account names loaded. Locks and max devices could not be read right now, so those lines below may not be exact — do not change them until they load fully.</p>' : '') +
         (users.length ? users.map(function (x) {
           return '<div class="logrow"><b>' + esc(x.username) + '</b> ' + (x.isAdmin ? '<span class="pill pink">Admin</span>' : '') + (x.disabled ? ' <span class="pill red">Disabled</span>' : '') +
             '<div class="lt">Locks: videos ' + (x.locks && x.locks.videos ? 'blocked' : 'allowed') + ' • women’s voices ' + (x.locks && x.locks.womenVoices ? 'blocked' : 'allowed') + ' • downloads ' + (x.locks && x.locks.downloads ? 'blocked' : 'allowed') + ' • max devices: ' + (x.maxDevices || '—') + '</div>' +
@@ -3891,7 +3892,7 @@
             // v1.24 (Task M): disable / enable + delete (delete asks first).
             '<button class="btn ghost" data-action="admin-toggle-disable" data-u="' + esc(x.username) + '">' + (x.disabled ? 'Enable account' : 'Disable account') + '</button>' +
             '<button class="btn danger" data-action="admin-delete-user" data-u="' + esc(x.username) + '">Delete account</button></div></div>';
-        }).join('') : '<div class="empty">' + (App._adminUsersFailed ? 'Could not load accounts — your sign-in expired. Sign out and sign back in once to load them.' : 'No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.')) + '</div>') + '</div>' +
+        }).join('') : '<div class="empty">' + (App._adminUsersFailed ? 'Could not load accounts right now. Your sign-in stays as it is — leave this screen and come back, or reopen Admin, to try again.' : 'No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.')) + '</div>') + '</div>' +
         '<div class="group"><h3>Everyone</h3>' +
         '<div class="setrow"><span class="mid"><span class="t">Require Login</span><span class="s">OFF: anyone can open and play. ON: a username and password is needed first.</span></span>' + toggleHTML('requireLogin', st.get('requireLogin')) + '</div>' +
         // v1.24 (Task M): global Default Max Devices for new accounts.
@@ -3982,11 +3983,18 @@
     return '';
   }
 
-  App.bindAdmin = function () {
+  App.bindAdmin = function (force) {
     // v1.20: only fetch the users list for an admin. A signed-out visitor
     // sees only the sign-in page, so there is nothing to load for them.
     var cu = App.store.get('user');
     if (!cu || !cu.isAdmin) return;
+    // jm-v233: bindAdmin runs on every admin render, and a failed
+    // load re-renders — without a guard that loop hammered the auth
+    // endpoint with refresh attempts. One attempt per 30s unless
+    // forced (account created/deleted).
+    var nowMs = Date.now();
+    if (!force && App._adminBindAt && nowMs - App._adminBindAt < 30000) return;
+    App._adminBindAt = nowMs;
     // jm-v225: the sign-in is supposed to stay — but the access token
     // lasts 1 hour and the refresh can fail (invalid refresh token),
     // which left the list showing "Pulling from the server…" forever
@@ -4307,7 +4315,7 @@
         if (r.token) {
           // v1.34 (#5): canonical username + profile id (see bindSignin).
           var cu2 = (r.user && r.user.username) || su.trim();
-          App.store.set('user', { username: cu2, token: r.token, refreshToken: r.refreshToken || null, isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
+          App.store.set('user', { username: cu2, token: r.token, refreshToken: r.refreshToken || null, sessionSavedAt: Date.now(), isAdmin: !!(r.user && r.user.isAdmin), locks: (r.user && r.user.locks) || {}, maxDevices: (r.user && r.user.maxDevices) || 0, id: (r.user && r.user.id) || null });
           saveNativeSession(App.store.get('user'));
           App.applyUserLocks();
           if (App.store.get('user').isAdmin) {
@@ -4360,7 +4368,7 @@
       };
       App.api.adminCreateUser(u.trim(), p, { locks: locks, maxDevices: md }).then(function (r) {
         if (r && r.error) { toast(r.error === 'Backend not connected yet' ? 'Backend not connected yet' : String(r.error)); return; }
-        toast('Account created: ' + u.trim()); App.bindAdmin();
+        toast('Account created: ' + u.trim()); App.bindAdmin(true);
       });
       return;
     }
@@ -4380,7 +4388,7 @@
       if (!window.confirm('Delete the account "' + d.u + '"? This signs them out everywhere and cannot be undone.')) return;
       App.api.adminDeleteUser(d.u).then(function (r) {
         if (r && r.error) { toast(String(r.error)); return; }
-        toast('Account deleted: ' + d.u); App.bindAdmin();
+        toast('Account deleted: ' + d.u); App.bindAdmin(true);
       });
       return;
     }
