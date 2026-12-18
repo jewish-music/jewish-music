@@ -2126,8 +2126,13 @@
       head.sort(function (a, b) { return tod.first.indexOf(a.id) - tod.first.indexOf(b.id); });
       mixesOrdered = head.concat(rest);
     }
-    h += '<div class="sec">' + secHead(mixesTitle) +
-      rowX(mixesOrdered.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
+    // jm-v232: never a section header over an empty body, and never
+    // a 0-songs placeholder mix while the catalog is still loading.
+    var mixesShown = mixesOrdered.filter(function (m) { return (m.songs || []).length; });
+    if (mixesShown.length) {
+      h += '<div class="sec">' + secHead(mixesTitle) +
+        rowX(mixesShown.map(function (m) { return mixCardLarge(m, c, 'FOR YOU'); }).join('')) + '</div>';
+    }
     if (curated.length) {
       h += '<div class="sec">' + secHead('Curated Playlists', 'list/curated') +
         rowX(curated.map(function (p) {
@@ -2140,20 +2145,21 @@
         rowX(hist.map(function (s) { return vCard(s); }).join('')) + '</div>';
     }
     // Singers sits between Recently Played and Quick Picks (his call).
-    h += '<div class="sec">' + secHead('Singers', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
+    if (artists.length) h += '<div class="sec">' + secHead('Singers', 'list/singers') + rowX(artists.map(artistCard).join('')) + '</div>';
     // v1.24: Quick Picks scrolls SIDEWAYS in 4-row columns (Tab's web app:
     // "4-row sideways horizontal grid"), with the → arrow in the header.
-    h += '<div class="sec">' + secHead('Quick Picks', 'list/quickpicks') +
+    if (quick.length) h += '<div class="sec">' + secHead('Quick Picks', 'list/quickpicks') +
       '<div class="qp-grid">' + quick.map(function (s) { return songRow(s, quick, { showFav: true }); }).join('') + '</div></div>';
-    h += '<div class="sec">' + secHead('Latest Releases', 'list/latest') +
+    if (latest.length) h += '<div class="sec">' + secHead('Latest Releases', 'list/latest') +
       rowX(latest.map(function (s) {
         return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-play="' + esc(s.videoId) + '">' +
           '<span class="thumb"><img loading="lazy" src="' + esc(thumbCard(s)) + '" alt=""><span class="play"><span>▶</span></span></span>' +
           '<span class="t" style="display:block">' + esc(s.title) + '</span>' +
           '<span class="s" style="display:block">' + esc(s.artist) + ' • ' + (s.year || '') + '</span></button></div>';
       }).join('')) + '</div>';
-    h += '<div class="sec">' + secHead('Albums', 'list/albums') +
-      rowX(c.visibleAlbums().slice(0, 12).map(function (al) {
+    var _albums = c.visibleAlbums().slice(0, 12);
+    if (_albums.length) h += '<div class="sec">' + secHead('Albums', 'list/albums') +
+      rowX(_albums.map(function (al) {
         return '<div class="vcard"><button style="display:block;width:100%;text-align:left" data-album="' + esc(al.artistId + '/' + al.name) + '">' +
           '<span class="thumb"><img loading="lazy" src="' + esc(al.cover) + '" alt=""></span>' +
           '<span class="t" style="display:block">' + esc(al.name) + '</span>' +
@@ -5284,6 +5290,17 @@
     // for 10-15 seconds while 29,118 songs and 3,678 lyrics
     // downloaded. The Lyrics tab works without the catalog (it is a
     // plain form; the save updates the in-memory copy when loaded).
+    if (!window.JM_ADMIN_APP) {
+      // jm-v232: live catalog swapped in behind the bundled copy —
+      // re-render so new songs appear without a blank flash.
+      App.catalog.onRefresh = function () {
+        try {
+          App.catalog.acapellaOnly = App.store.acapellaEffective();
+          App.catalog.noAcapella = App.store.noAcapellaEffective();
+        } catch (e) {}
+        if (App.route === 'home') App.render();
+      };
+    }
     if (!window.JM_ADMIN_APP) App.catalog.load().then(function () {
       App.player = new window.JMPlayer(App.store);
       App.player.init();
