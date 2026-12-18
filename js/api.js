@@ -81,7 +81,7 @@
           // backend — this is what left the Admin accounts list empty.
           if (r.status === 401 && self._refreshToken && !anonOnly) {
             return self._refreshAccess().then(function (ok) {
-              if (!ok) return { error: (data && (data.message || data.error_description)) || ('HTTP ' + r.status) };
+              if (!ok) return { error: (data && (data.message || data.error_description)) || ('HTTP ' + r.status), _status: r.status, _code: (data && data.code) || '' };
               var h2 = self._headers(anonOnly);
               if (extraPrefer) h2.Prefer = 'return=representation,' + extraPrefer;
               return fetch(self.base() + path, {
@@ -93,7 +93,7 @@
                   try { data2 = txt2 ? JSON.parse(txt2) : null; } catch (e) { data2 = txt2; }
                   if (!r2.ok) {
                     var msg2 = (data2 && (data2.message || data2.error_description)) || ('HTTP ' + r2.status);
-                    return { error: msg2 };
+                    return { error: msg2, _status: r2.status, _code: (data2 && data2.code) || '' };
                   }
                   return data2;
                 });
@@ -101,7 +101,7 @@
             });
           }
           var msg = (data && (data.message || data.error_description)) || ('HTTP ' + r.status);
-          return { error: msg };
+          return { error: msg, _status: r.status, _code: (data && data.code) || '' };
         }
         return data;
       });
@@ -341,17 +341,17 @@
           var data = null;
           try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
           if (!r.ok) {
-            if (r.status === 401 && !retried && self._refreshToken) {
+            if (r.status === 401 && !retried) { // jm-v235: refresh reads stored candidates; in-memory copy may be null/stale
               return self._refreshAccess().then(function (ok) {
-                if (!ok) return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status) };
+                if (!ok) return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status), _status: r.status, _code: (data && (data.code || data.error)) || '', _refreshFail: self._refreshFail || '' };
                 return attempt(true);
               });
             }
-            return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status) };
+            return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status), _status: r.status, _code: (data && (data.code || data.error)) || '' };
           }
           return data;
         });
-      }).catch(function (e) { return { error: String(e && e.message || e) }; });
+      }).catch(function (e) { return { error: String(e && e.message || e), _status: 0, _code: 'fetch_failed' }; });
     };
     return attempt(false);
   };
@@ -789,8 +789,15 @@
 
   /* ---------- admin ---------- */
 
+  // jm-v235: plain diagnostic of the last accounts load, shown on
+  // screen when it fails (status/code/message only — never tokens),
+  // so a screenshot says exactly which step failed and why. Two
+  // harness-verified fixes (jm-v233/v234) still failed on the real
+  // phone; no more guessing.
+  Api.prototype._adminDiag = '';
   Api.prototype.adminUsers = function () {
     var self = this;
+    self._adminDiag = 'jm-v235';
     return self._req('GET', '/rest/v1/profiles?select=id,username,role,disabled,max_devices,locks&order=username')
       .then(function (rows) {
         if (rows && !rows.error && Array.isArray(rows)) {
@@ -815,7 +822,24 @@
         // others — mark the list partial so the UI does not present
         // defaults as facts. A failed fetch still returns null, so
         // the caller can tell "could not load" from "no users".
-        return self._adminUsersViaFunction();
+        self._adminDiag += ' | profiles: ' + ((rows && rows._status) || '?') +
+          ' ' + ((rows && rows._code) || '') + ' ' + String((rows && rows.error) || 'no rows').slice(0, 120);
+        // jm-v235: profiles fails with 500 (RLS recursion), not 401,
+        // so _req never refreshes — an expired access token then went
+        // straight to the function and died there. Refresh first when
+        // the token is expired or near it, then fall back.
+        var expMs = 0;
+        try {
+          var tk = self._token || ((self.store && self.store.get('user')) || {}).token || '';
+          var pp = String(tk).split('.');
+          if (pp.length === 3) expMs = (JSON.parse(atob(pp[1].replace(/-/g, '+').replace(/_/g, '/'))).exp || 0) * 1000;
+        } catch (e) {}
+        self._adminDiag += ' | token: ' + (!expMs ? 'unknown' : (expMs > Date.now() ? Math.round((expMs - Date.now()) / 60000) + 'm left' : 'expired ' + Math.round((Date.now() - expMs) / 60000) + 'm ago'));
+        if (expMs && expMs > Date.now() + 120000) return self._adminUsersViaFunction();
+        return self._refreshAccess().then(function (ok) {
+          self._adminDiag += ' | refresh: ' + (ok ? 'ok' : ('failed ' + (self._refreshFail || '')));
+          return self._adminUsersViaFunction();
+        });
       });
   };
   Api.prototype._adminUsersViaFunction = function () {
@@ -825,7 +849,12 @@
     var page = 1;
     var step = function () {
       return self._fn('list_users', { page: page }).then(function (r) {
-        if (!r || r.error || !Array.isArray(r.users)) return null;
+        if (!r || r.error || !Array.isArray(r.users)) {
+          self._adminDiag += ' | list_users: ' + ((r && r._status) || '?') +
+            ' ' + ((r && r._code) || '') + ' ' + String((r && r.error) || ('bad reply: ' + JSON.stringify(r).slice(0, 80))).slice(0, 120) +
+            ((r && r._refreshFail) ? ' (refresh ' + r._refreshFail + ')' : '');
+          return null;
+        }
         r.users.forEach(function (u) {
           var username = String(u.email || '').split('@')[0];
           if (!username) return;
