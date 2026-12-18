@@ -4,7 +4,7 @@
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v231';
+var CACHE = 'jm-v232';
 
 var DATA_URLS = [
   'data/music.json',
@@ -75,20 +75,33 @@ self.addEventListener('fetch', function (event) {
     // revalidates past GitHub Pages' max-age=600 — 304 when unchanged,
     // fresh data when it changed — with the cached copy as the
     // offline fallback, same pattern as the shell below.
-    event.respondWith(
-      fetch(req, { cache: 'no-cache' }).then(function (res) {
-        if (res && res.ok) {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-        }
-        return res;
-      }).catch(function () {
+    // jm-v232: stale-while-revalidate — serve the cached catalog at
+    // once (home must not wait on the network), refresh the cache in
+    // the background. Explicit no-cache/reload requests (the catalog
+    // live-refresh) still go network-first.
+    var networkFirst = req.cache === 'no-cache' || req.cache === 'reload';
+    var network = fetch(req, { cache: 'no-cache' }).then(function (res) {
+      if (res && res.ok) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+      }
+      return res;
+    });
+    if (networkFirst) {
+      event.respondWith(network.catch(function () {
         return caches.match(req).then(function (hit) {
           if (hit) return hit;
           return new Response('', { status: 503, statusText: 'Offline' });
         });
-      })
-    );
+      }));
+    } else {
+      event.respondWith(
+        caches.match(req).then(function (hit) {
+          if (hit) { event.waitUntil(network.catch(function () {})); return hit; }
+          return network;
+        })
+      );
+    }
   } else if (isShell(url)) {
     // Shell + code: network-first so updates reach the user, cache fallback.
     // cache:'no-cache' revalidates with the server every time — a plain
