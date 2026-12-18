@@ -3259,7 +3259,7 @@
       (hasRealVideo(song) ? '<button class="' + (isVideo ? 'on' : '') + '" data-action="toggle-mode">▣ Video</button>' : '') + '</div>') +
       '<button class="qbadge" data-action="show-quality">⚙ ' + esc((p.store.get('videoQuality') || 'auto')) + '</button>' +
       '<button class="fsbtn" data-action="fullscreen" aria-label="Full screen">⛶</button></div>' +
-      '<div class="np-title"><div class="tt"><h2>' + esc(song.title) + (App.store.get('privateSession') ? ' <span class="pill" style="border:1px solid var(--accent);color:var(--accent)">🔒 Private</span>' : '') + '</h2><div class="ar">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
+      '<div class="np-title"><div class="tt"><h2 title="' + esc(song.title) + '">' + esc(song.title) + (App.store.get('privateSession') ? ' <span class="pill" style="border:1px solid var(--accent);color:var(--accent)">🔒 Private</span>' : '') + '</h2><div class="ar" title="' + esc(song.artist + (song.album ? ' - ' + song.album : '')) + '">' + esc(song.artist) + (song.album ? ' • ' + esc(song.album) : '') + '</div></div>' +
       '<button class="roundbtn" data-fav="' + esc(song.videoId) + '" style="color:' + (fav ? 'var(--pink)' : 'var(--accent-text)') + '">' + heartSvg(fav, 22) + '</button></div>' +
       '<div class="prog"><input type="range" id="np-seek" min="0" max="' + Math.max(1, Math.round(p.duration || song.duration || 0)) + '" value="' + Math.round(p.position || 0) + '" step="1">' +
       '<div class="times"><span id="np-pos">' + fmtDur(p.position) + '</span><span id="np-dur">' + fmtDur(p.duration || song.duration) + '</span></div></div>' +
