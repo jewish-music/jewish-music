@@ -205,6 +205,25 @@
   };
   // One write attempt: primary + backup. Returns true, 'quota', or false.
   Store.prototype._writeStore = function () {
+    // jm-v233: Admin and the regular web app share one origin and one
+    // store. Each instance holds the whole store in memory, so a
+    // stale instance saving anything used to write its old user
+    // (with a rotated-out refresh token) back over the live session
+    // the other app had just refreshed — Admin then reported
+    // "sign-in expired". Before writing, adopt the stored user if
+    // its session copy is newer than ours.
+    try {
+      var curRaw = localStorage.getItem(KEY);
+      if (curRaw) {
+        var cur = JSON.parse(curRaw);
+        var curUser = cur && cur.user;
+        var myUser = this.data.user;
+        if (curUser && myUser && curUser.username === myUser.username &&
+            (curUser.sessionSavedAt || 0) > (myUser.sessionSavedAt || 0)) {
+          this.data.user = curUser;
+        }
+      }
+    } catch (e) {}
     var json;
     try { json = JSON.stringify(this.data); } catch (e) { return false; }
     try {
