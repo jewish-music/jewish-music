@@ -120,57 +120,111 @@
   // locally and the next API call retries the refresh on demand.
   // A network failure never clears anything (an offline boot must not
   // sign the user out).
+  // jm-v233: Admin (jm-admin/) and the regular web app share ONE
+  // origin (jewish-music.github.io) and therefore one localStorage
+  // store. Supabase ROTATES the refresh token on every refresh, so
+  // whichever app refreshed last holds the only live token; the other
+  // app's in-memory copy is dead. The old code refreshed with the
+  // in-memory token first and, on invalid_grant, only checked the
+  // native bridge copy (absent in the Admin PWA) — so Admin kept
+  // presenting a rotated-out token and reported "sign-in expired"
+  // even though a live token sat in localStorage. Read the freshest
+  // stored user straight from localStorage (bypassing this instance's
+  // possibly stale in-memory store) before every refresh.
+  Api.prototype._freshStoredUser = function () {
+    try {
+      var raw = localStorage.getItem('jm-store-v1');
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      return (data && data.user) || null;
+    } catch (e) { return null; }
+  };
+  // Persist fresh tokens WITHOUT clobbering the shared store: merge
+  // them into the freshest localStorage copy (another app instance may
+  // have written newer data since this one loaded), stamp the save
+  // time so instances can tell which session copy is newest, and
+  // update this instance's in-memory user to match.
+  Api.prototype._persistTokens = function () {
+    var self = this;
+    var now = Date.now();
+    var u = (self.store && self.store.get('user')) || null;
+    if (u) {
+      u.token = self._token;
+      if (self._refreshToken) u.refreshToken = self._refreshToken;
+      u.sessionSavedAt = now;
+    }
+    try {
+      var raw = localStorage.getItem('jm-store-v1');
+      var data = raw ? JSON.parse(raw) : null;
+      if (data && data.user && u && data.user.username === u.username) {
+        data.user.token = self._token;
+        if (self._refreshToken) data.user.refreshToken = self._refreshToken;
+        data.user.sessionSavedAt = now;
+        localStorage.setItem('jm-store-v1', JSON.stringify(data));
+        try { localStorage.setItem('jm-store-v1.bak', JSON.stringify(data)); } catch (e2) {}
+      } else if (self.store && u) {
+        self.store.set('user', u);
+      }
+    } catch (e) {
+      if (self.store && u) { try { self.store.set('user', u); } catch (e3) {} }
+    }
+    self._saveNative();
+  };
   Api.prototype._refreshAccess = function () {
     var self = this;
     if (self._refreshing) return self._refreshing;
-    var rt = self._refreshToken || ((self.store && self.store.get('user')) || {}).refreshToken;
-    if (!rt) { self._refreshFail = 'missing'; return Promise.resolve(false); }
-    self._refreshing = fetch(self.base() + '/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: rt })
-    }).then(function (r) {
-      return r.json().then(function (j) {
-        self._refreshing = null;
-        if (!r.ok || !j.access_token) {
-          var invalid = (r.status === 400) && (j.error === 'invalid_grant' || j.error_code === 'invalid_grant' || /invalid_grant/i.test(j.error_description || ''));
-          if (invalid) {
-            var altRt = null;
-            try {
-              if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
-                var sj = window.JM.getSession();
-                if (sj) { var su = JSON.parse(sj); if (su && su.refreshToken && su.refreshToken !== rt) altRt = su.refreshToken; }
-              }
-            } catch (e) {}
-            if (altRt) {
-              self._refreshToken = altRt;
-              var u0 = (self.store && self.store.get('user')) || null;
-              if (u0) { u0.refreshToken = altRt; self.store.set('user', u0); }
-              return self._refreshAccess();
-            }
-            self._refreshFail = 'invalid';
+    // Candidate refresh tokens, freshest first: the shared
+    // localStorage copy (another app may have refreshed since this
+    // instance loaded), then in-memory, then the native bridge copy.
+    // Try them in that order — a live token succeeds first and stale
+    // ones are never presented (presenting a rotated-out token can
+    // revoke the whole session family).
+    var cands = [];
+    function addCand(rt, savedAt) {
+      if (!rt) return;
+      for (var i = 0; i < cands.length; i++) if (cands[i].rt === rt) return;
+      cands.push({ rt: rt, savedAt: savedAt || 0 });
+    }
+    var fresh = self._freshStoredUser();
+    if (fresh) addCand(fresh.refreshToken, fresh.sessionSavedAt || fresh.savedAt);
+    var stored = (self.store && self.store.get('user')) || null;
+    if (stored) addCand(stored.refreshToken, stored.sessionSavedAt || stored.savedAt);
+    addCand(self._refreshToken, 0);
+    try {
+      if (typeof window !== 'undefined' && window.JM && typeof window.JM.getSession === 'function') {
+        var sj = window.JM.getSession();
+        if (sj) { var su = JSON.parse(sj); if (su) addCand(su.refreshToken, su.sessionSavedAt || su.savedAt); }
+      }
+    } catch (e) {}
+    cands.sort(function (a, b) { return b.savedAt - a.savedAt; });
+    if (!cands.length) { self._refreshFail = 'missing'; return Promise.resolve(false); }
+    var attempt = function (idx) {
+      var rt = cands[idx].rt;
+      return fetch(self.base() + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { 'apikey': self.key(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: rt })
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok || !j.access_token) {
+            var invalid = (r.status === 400) && (j.error === 'invalid_grant' || j.error_code === 'invalid_grant' || /invalid_grant/i.test(j.error_description || ''));
+            if (invalid && idx + 1 < cands.length) return attempt(idx + 1);
+            self._refreshFail = invalid ? 'invalid' : 'error';
             return false;
           }
-          self._refreshFail = 'error';
-          return false;
-        }
-        self._refreshFail = null;
-        self._token = j.access_token;
-        if (j.refresh_token) self._refreshToken = j.refresh_token;
-        // Persist the fresh tokens so the next app open uses them.
-        var u = (self.store && self.store.get('user')) || null;
-        if (u) {
-          u.token = self._token;
-          if (self._refreshToken) u.refreshToken = self._refreshToken;
-          self.store.set('user', u);
-          // v1.32: the native session copy (see store.js) must get the
-          // new token too, or a restore after an update would hand back
-          // an expired one. Same object the store keeps.
-          self._saveNative();
-        }
-        return true;
-      });
-    }).catch(function () { self._refreshing = null; self._refreshFail = 'network'; return false; });
+          self._refreshFail = null;
+          self._token = j.access_token;
+          if (j.refresh_token) self._refreshToken = j.refresh_token;
+          else self._refreshToken = rt;
+          self._persistTokens();
+          return true;
+        });
+      }).catch(function () { self._refreshFail = 'network'; return false; });
+    };
+    self._refreshing = attempt(0).then(function (ok) {
+      self._refreshing = null;
+      return ok;
+    });
     return self._refreshing;
   };
   // v1.36 (#28/#32/#35): persist the stored user to the native session
@@ -701,19 +755,56 @@
     var self = this;
     return self._req('GET', '/rest/v1/profiles?select=id,username,role,disabled,max_devices,locks&order=username')
       .then(function (rows) {
-        // v1.18: a failed fetch returns null (not []), so the caller can
-        // tell "could not load" apart from "there really are no users" —
-        // a failed fetch must never clobber the list already on screen.
-        if (!rows || rows.error) return null;
-        return rows.map(function (r) {
-          var locks = r.locks || {};
-          return {
-            id: r.id, username: r.username, isAdmin: r.role === 'admin',
-            disabled: !!r.disabled, maxDevices: r.max_devices || 0,
-            locks: { videos: !!locks.videos, womenVoices: !!locks.women, downloads: !!locks.downloads }
-          };
-        });
+        if (rows && !rows.error && Array.isArray(rows)) {
+          return rows.map(function (r) {
+            var locks = r.locks || {};
+            return {
+              id: r.id, username: r.username, isAdmin: r.role === 'admin',
+              disabled: !!r.disabled, maxDevices: r.max_devices || 0,
+              locks: { videos: !!locks.videos, womenVoices: !!locks.women, downloads: !!locks.downloads }
+            };
+          });
+        }
+        // jm-v233: the profiles REST read is currently broken
+        // server-side (verified 2026-12-18: PostgREST 500, code
+        // 42P17 "infinite recursion detected in policy for relation
+        // profiles") — the old code surfaced that as "your sign-in
+        // expired", which was wrong and sent him to sign out/in for
+        // nothing. Fall back to the admin Edge Function's list_users
+        // (service-role server-side, bypasses RLS; the function
+        // itself verifies the caller is an admin). It returns auth
+        // users only, so role/locks/max-devices are unknown for
+        // others — mark the list partial so the UI does not present
+        // defaults as facts. A failed fetch still returns null, so
+        // the caller can tell "could not load" from "no users".
+        return self._adminUsersViaFunction();
       });
+  };
+  Api.prototype._adminUsersViaFunction = function () {
+    var self = this;
+    var me = ((self.store && self.store.get('user')) || {}).username || '';
+    var all = [];
+    var page = 1;
+    var step = function () {
+      return self._fn('list_users', { page: page }).then(function (r) {
+        if (!r || r.error || !Array.isArray(r.users)) return null;
+        r.users.forEach(function (u) {
+          var username = String(u.email || '').split('@')[0];
+          if (!username) return;
+          all.push({
+            id: u.id, username: username, isAdmin: username === me,
+            disabled: false, maxDevices: 0,
+            locks: { videos: false, womenVoices: false, downloads: false },
+            partial: true
+          });
+        });
+        if (r.users.length >= 100 && page < 20) { page++; return step(); }
+        all.sort(function (a, b) { return a.username < b.username ? -1 : 1; });
+        all.partial = true;
+        return all;
+      });
+    };
+    return step();
   };
 
   // v1.24: create with locks + max devices set at create time. The admin
