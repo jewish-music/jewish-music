@@ -3892,7 +3892,7 @@
             // v1.24 (Task M): disable / enable + delete (delete asks first).
             '<button class="btn ghost" data-action="admin-toggle-disable" data-u="' + esc(x.username) + '">' + (x.disabled ? 'Enable account' : 'Disable account') + '</button>' +
             '<button class="btn danger" data-action="admin-delete-user" data-u="' + esc(x.username) + '">Delete account</button></div></div>';
-        }).join('') : '<div class="empty">' + (App._adminUsersFailed ? 'Could not load accounts right now. Your sign-in stays as it is — leave this screen and come back, or reopen Admin, to try again.' : 'No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.')) + '</div>') + '</div>' +
+        }).join('') : '<div class="empty">' + (App._adminUsersFailed ? 'Could not load accounts right now. Your sign-in stays as it is — leave this screen and come back, or reopen Admin, to try again.' + (App.api._adminDiag ? '<div style="font-size:12px;margin-top:10px;word-break:break-word">Details: ' + esc(App.api._adminDiag) + '</div>' : '') : 'No accounts loaded. ' + (App.api.connected() ? 'Pulling from the server…' : 'Connect the backend to manage accounts.')) + '</div>') + '</div>' +
         '<div class="group"><h3>Everyone</h3>' +
         '<div class="setrow"><span class="mid"><span class="t">Require Login</span><span class="s">OFF: anyone can open and play. ON: a username and password is needed first.</span></span>' + toggleHTML('requireLogin', st.get('requireLogin')) + '</div>' +
         // v1.24 (Task M): global Default Max Devices for new accounts.
