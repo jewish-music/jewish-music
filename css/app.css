@@ -275,7 +275,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
 #minipill.dismiss{transform:translateY(140%);opacity:0}
 #minipill .ringwrap{position:relative;width:52px;height:52px;flex:0 0 auto}
 #minipill .ringwrap svg{position:absolute;inset:0;transform:rotate(-90deg)}
-#minipill .ringwrap img{width:44px;height:44px;border-radius:50%;object-fit:cover;margin:4px}
+#minipill .ringwrap img{width:44px;height:44px;border-radius:50%;object-fit:cover;object-position:center;margin:4px}
 #minipill .mid{flex:1;min-width:0}
 #minipill .t{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #minipill .s{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -297,7 +297,10 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 8px 110px;s
    background (black) behind the WebView content. */
 body.jm-video,body.jm-video #app{background:transparent!important}
 body.jm-video .np-box{background:transparent!important}
-.np-box img.art{width:100%;height:100%;object-fit:contain}
+/* jm-v231: player picture fills the box ("picture doesn't fit") — cover
+   into the square box crops the baked-in side bars of square album art
+   in the 16:9 maxres/mqdefault image, same fill as the jm-v230 cards. */
+.np-box img.art{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
 .np-box .ytwrap{position:absolute;inset:0}
 .np-box .ytwrap iframe{width:100%;height:100%;border:0}
 .np-box .avtoggle{position:absolute;top:10px;left:10px;display:flex;background:rgba(0,0,0,.55);border-radius:999px;padding:3px;gap:2px;z-index:3}
