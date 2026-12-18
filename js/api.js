@@ -312,10 +312,48 @@
     });
   };
   // POST to the admin Edge Function (privileged actions, service-role key inside).
+  // jm-v234: do NOT route this through _req. _req sends apikey + Prefer
+  // headers, but the deployed admin-api function's CORS reply only allows
+  // "Authorization, Content-Type" (verified live 2026-12-18: OPTIONS
+  // returns exactly that), so the browser preflight fails and the fetch
+  // never reaches the server — that is why the jm-v233 list_users
+  // fallback still showed "Could not load accounts" for a real admin
+  // session even though the function itself is deployed and correct.
+  // Send only Authorization + Content-Type (both allowed; verified live
+  // that an auth-only call reaches the function — the gateway does not
+  // require the apikey header when a Bearer token is present).
   Api.prototype._fn = function (action, body) {
+    var self = this;
     var b = body || {};
     b.action = action;
-    return this._req('POST', '/functions/v1/admin-api', b);
+    var attempt = function (retried) {
+      var u = (self.store && self.store.get('user')) || null;
+      var token = self._token || (u && u.token) || self.key();
+      return fetch(self.base() + '/functions/v1/admin-api', {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(b)
+      }).then(function (r) {
+        return r.text().then(function (txt) {
+          var data = null;
+          try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
+          if (!r.ok) {
+            if (r.status === 401 && !retried && self._refreshToken) {
+              return self._refreshAccess().then(function (ok) {
+                if (!ok) return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status) };
+                return attempt(true);
+              });
+            }
+            return { error: (data && (data.message || data.error)) || ('HTTP ' + r.status) };
+          }
+          return data;
+        });
+      }).catch(function (e) { return { error: String(e && e.message || e) }; });
+    };
+    return attempt(false);
   };
   // Best-effort activity log (server ignores failures; never blocks the UI).
   Api.prototype._log = function (action, target, detail) {
