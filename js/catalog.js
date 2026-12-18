@@ -236,57 +236,94 @@
   // channels are auto-generated audio with a still picture). The Videos
   // tab shows ONLY these. To add one: check the artist's Videos list on
   // YouTube Music and the uploader via oEmbed, then append the videoId.
+  // jm-v232: stale-while-revalidate. Home used to render empty
+  // sections for ~3s while the live catalog (3.7 MB, no-cache)
+  // downloaded. Now the bundled/cached copy loads first and resolves
+  // immediately; the live copy is fetched in the background and, if
+  // it differs, swapped in with an onRefresh callback so the UI
+  // re-renders with fresh data. Freshness (jm-v229) is kept; the
+  // blank flash is not.
+  Catalog.prototype._signature = function (men, women, realVideos) {
+    function cnt(d) {
+      var n = 0, songs = 0;
+      ((d && d.artists) || []).forEach(function (a) { n++; songs += (a.songs || []).length; });
+      return n + '/' + songs;
+    }
+    return cnt(men) + '|' + cnt(women) + '|' + ((realVideos || []).length);
+  };
+
+  Catalog.prototype._ingest = function (men, women, realVideos) {
+    var self = this;
+    this.realVideos = new Set(realVideos || []);
+    this.artists = (men.artists || []).concat(women.artists || []);
+    this.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
+    var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1, '8thday': 1 };
+    this.artists.forEach(function (a) {
+      if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
+        var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
+        if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
+      }
+    });
+    this.byId = {};
+    this.songs = [];
+    this.artists.forEach(function (a) {
+      self.byId[a.id] = a;
+      a.g = assignGenre(a);
+      (a.songs || []).forEach(function (s) { self.songs.push(songObj(a, s)); });
+    });
+    this._visKey = null; this._visCache = null;
+    this._vidsKey = null; this._vidsCache = null;
+    this._buildAlbums();
+    this.loaded = true;
+    return this;
+  };
+
   Catalog.prototype.load = function () {
     var self = this;
-    // v1.35 (#24): load each file on its own, with a fallback — the old
-    // Promise.all meant one failed file killed the whole app (no player,
-    // "Could not load the music catalog"). real-videos.json only feeds
-    // the Videos tab, so it falls back to an empty set; music/women fall
-    // back to no artists. Only when BOTH song files fail is it an error.
-    function loadOne(rel, fallback) {
-      return fetchJSON(rel).catch(function () { return fallback; });
+    function bundled(rel, fallback) {
+      return fetchBundledOrChain(rel).catch(function () { return fallback; });
+    }
+    function live(rel, fallback) {
+      return fetchLiveJSON(rel).catch(function () { return fallback; });
     }
     return Promise.all([
-      loadOne('music.json', { artists: [] }),
-      loadOne('women.json', { artists: [] }),
-      loadOne('real-videos.json', [])
+      bundled('music.json', { artists: [] }),
+      bundled('women.json', { artists: [] }),
+      bundled('real-videos.json', [])
     ]).then(function (res) {
       var men = res[0], women = res[1];
-      if (!(men.artists || []).length && !(women.artists || []).length) {
-        throw new Error('Could not load the music catalog');
+      if ((men.artists || []).length || (women.artists || []).length) {
+        var sig = self._signature(men, women, res[2]);
+        self._ingest(men, women, res[2]);
+        // Background live refresh: swap in only if it differs.
+        Promise.all([
+          live('music.json', null),
+          live('women.json', null),
+          live('real-videos.json', null)
+        ]).then(function (lr) {
+          if (!lr[0] && !lr[1]) return;
+          var lmen = lr[0] || men, lwomen = lr[1] || women, lrv = lr[2] || res[2];
+          if (self._signature(lmen, lwomen, lrv) === sig) return;
+          var keepLyrics = self.lyrics, keepAdmin = self.adminLyrics;
+          self._ingest(lmen, lwomen, lrv);
+          self.lyrics = keepLyrics; self.adminLyrics = keepAdmin;
+          if (typeof self.onRefresh === 'function') {
+            try { self.onRefresh(); } catch (e) {}
+          }
+        }).catch(function () {});
+        return self;
       }
-      self.realVideos = new Set(res[2] || []);
-      self.artists = (men.artists || []).concat(women.artists || []);
-      self.artists.sort(function (a, b) { return (a.n || '').localeCompare(b.n || ''); });
-      // A channel that never set a photo gets YouTube's generic blue
-      // person as its avatar (a.thumb) — it loads fine (HTTP 200), so the
-      // img onerror fallback never fires and the singer shows the blue
-      // icon. Swap it (and a missing thumb) for the singer's own video
-      // thumbnail — the best real image available.
-      // '8thday': the channel avatar on file is the WRONG band — the
-      // 1970s funk group called The 8th Day, not the Jewish band — so
-      // its circle shows the funk band's photo. Use a video thumbnail.
-      var DEFAULT_AVATAR_IDS = { 'abierotenberg': 1, 'akapella': 1, 'moshelang': 1, '8thday': 1 };
-      self.artists.forEach(function (a) {
-        if (!a.thumb || DEFAULT_AVATAR_IDS[a.id]) {
-          var vid = a.av || ((a.songs && a.songs[0]) ? a.songs[0][0] : '');
-          if (vid) a.thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
+      // No bundled copy (fresh web, no cache): live is the only source.
+      return Promise.all([
+        live('music.json', { artists: [] }),
+        live('women.json', { artists: [] }),
+        live('real-videos.json', [])
+      ]).then(function (lr) {
+        if (!(lr[0].artists || []).length && !(lr[1].artists || []).length) {
+          throw new Error('Could not load the music catalog');
         }
+        return self._ingest(lr[0], lr[1], lr[2]);
       });
-      self.artists.forEach(function (a) {
-        self.byId[a.id] = a;
-        a.g = assignGenre(a); // v1.15: every artist gets one of the 8 Home genre chips
-        (a.songs || []).forEach(function (s) { self.songs.push(songObj(a, s)); });
-      });
-      // jm-v193: the catalog changed — drop the visibleSongs cache.
-      // jm-v194: same for the sorted-videos cache.
-      self._visKey = null;
-      self._visCache = null;
-      self._vidsKey = null;
-      self._vidsCache = null;
-      self._buildAlbums();
-      self.loaded = true;
-      return self;
     });
   };
 
