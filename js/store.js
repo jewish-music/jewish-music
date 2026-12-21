@@ -550,7 +550,8 @@
       { id: 'mood-focus', title: 'Focus', genres: ['Chazzanut', 'Chill'], kw: /nigun|niggun|meditat|focus|study/, sub: 'Calm songs to concentrate to' },
       { id: 'mood-sleep', title: 'Sleep', genres: ['Chill', 'Chazzanut'], kw: /lullaby|sleep|good night|layla|dream|shema/, minDur: 180, sub: 'Gentle songs for bedtime' },
       { id: 'mood-commute', title: 'Commute', genres: ['English', 'Israeli'], kw: /road|drive|journey|travel|on the road/, sub: 'Sing along on the way' },
-      { id: 'mood-party', title: 'Party', genres: ['Bands'], kw: /freilach|freilich|simcha|chasunah|chassunah|dance|wedding|chuppah|party|hora/, sub: 'Freilach songs for a simcha' }
+      { id: 'mood-party', title: 'Party', genres: ['Bands'], kw: /freilach|freilich|simcha|chasunah|chassunah|dance|wedding|chuppah|party|hora/, sub: 'Freilach songs for a simcha' },
+      { id: 'mood-dj', title: 'DJ & Remixes', genres: [], kw: /remix|\bdj\b|d\.j\.|mashup|electro|house mix|club mix/, sub: 'DJ and remix style, like Shmili Landau' }
     ];
     MOODS.forEach(function (mo) {
       var pool = allVis.filter(function (s) {
