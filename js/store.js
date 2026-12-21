@@ -551,18 +551,32 @@
       { id: 'mood-sleep', title: 'Sleep', genres: ['Chill', 'Chazzanut'], kw: /lullaby|sleep|good night|layla|dream|shema/, minDur: 180, sub: 'Gentle songs for bedtime' },
       { id: 'mood-commute', title: 'Commute', genres: ['English', 'Israeli'], kw: /road|drive|journey|travel|on the road/, sub: 'Sing along on the way' },
       { id: 'mood-party', title: 'Party', genres: ['Bands'], kw: /freilach|freilich|simcha|chasunah|chassunah|dance|wedding|chuppah|party|hora/, sub: 'Freilach songs for a simcha' },
-      { id: 'mood-dj', title: 'DJ & Remixes', genres: [], kw: /remix|\bdj\b|d\.j\.|mashup|electro|house mix|club mix/, sub: 'DJ and remix style, like Shmili Landau' }
+      { id: 'mood-dj', title: 'DJ & Remixes', genres: [], artists: ['Shmili Landau'], kw: /remix|\bdj\b|d\.j\.|mashup|electro|house mix|club mix/, sub: 'DJ and remix style, like Shmili Landau' }
     ];
     MOODS.forEach(function (mo) {
       var pool = allVis.filter(function (s) {
         var g = (catalog.byId[s.artistId] || {}).g;
         var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
-        if (mo.genres.indexOf(g) === -1 && !mo.kw.test(hay)) return false;
+        // jm-v237: a named artist joins the mood even when the song title
+        // does not say remix/DJ (Shmili Landau: only 2 of his 36 songs
+        // matched the keywords, his PUMP '26 / FreiLand tracks did not).
+        var byArtist = mo.artists && mo.artists.indexOf(s.artist) !== -1;
+        if (!byArtist && mo.genres.indexOf(g) === -1 && !mo.kw.test(hay)) return false;
         if (mo.minDur && s.duration < mo.minDur) return false;
         return true;
       });
       if (pool.length < 3) return;
-      mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: boostUp(pool).slice(0, 30).map(function (s) { return s.videoId; }) });
+      var picked;
+      if (mo.artists) {
+        // Guarantee the named artist is actually heard in the 30 shown,
+        // not lost in a ~370-song keyword pool.
+        var own = shuffle(pool.filter(function (s) { return mo.artists.indexOf(s.artist) !== -1; }));
+        var rest = pool.filter(function (s) { return mo.artists.indexOf(s.artist) === -1; });
+        picked = own.slice(0, 10).concat(boostUp(rest)).slice(0, 30);
+      } else {
+        picked = boostUp(pool).slice(0, 30);
+      }
+      mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: picked.map(function (s) { return s.videoId; }) });
     });
     // jm-v204: occasion mixes (Kosher Music's "Kosher Music Choice").
     // Same pool rule as the moods (genre or title keywords), but the
