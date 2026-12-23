@@ -187,7 +187,7 @@
   WebPlayer.prototype.resume = function () { if (this.player && this.player.playVideo) this.player.playVideo(); };
   WebPlayer.prototype.next = function () {
     if (!this.queue.length) return;
-    if (this.shuffle) this.index = Math.floor(Math.random() * this.queue.length);
+    if (this.shuffle && this.queue.length > 1) { var ni = this.index; while (ni === this.index) ni = Math.floor(Math.random() * this.queue.length); this.index = ni; }
     else this.index = (this.index + 1) % this.queue.length;
     var cur = this.queue[this.index];
     if (cur) this.play(cur.videoId, cur);
