@@ -435,6 +435,32 @@
     return '<button class="btn-outline" data-action="toggle-select" style="padding:6px 12px;font-size:12px">' + (App._selectMode ? '✕ Done' : '✓ Select') + '</button>';
   }
   // The tools row for list pages: Sort + Select + layout toggle.
+
+  // jm-v238: EVERY Shuffle press is a fresh random draw. Crypto
+  // Fisher-Yates, no seed, and the songs that started the last shuffle
+  // from this same place are pushed to the back half, so pressing
+  // Shuffle again never replays the same opening songs in the same
+  // order (he rarely finishes a list before restarting shuffle).
+  var _lastShuffleHead = {};
+  function freshShuffle(list, key) {
+    var a = (list || []).slice();
+    function rnd(n) {
+      if (window.crypto && crypto.getRandomValues) { var u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % n; }
+      return Math.floor(Math.random() * n);
+    }
+    for (var i = a.length - 1; i > 0; i--) { var j = rnd(i + 1); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    var prev = _lastShuffleHead[key || ''] || [];
+    if (a.length > 4 && prev.length) {
+      var prevSet = {}; prev.forEach(function (id) { prevSet[id] = 1; });
+      var front = [], back = [];
+      a.forEach(function (s) { (prevSet[s.videoId] ? back : front).push(s); });
+      // Keep at least half the list up front even for small lists.
+      if (front.length >= Math.ceil(a.length / 2)) a = front.concat(back);
+      else if (a[0] && prevSet[a[0].videoId]) { var k = 1 + rnd(a.length - 1); var t2 = a[0]; a[0] = a[k]; a[k] = t2; }
+    }
+    _lastShuffleHead[key || ''] = a.slice(0, 10).map(function (s) { return s.videoId; });
+    return a;
+  }
   function listToolsHTML() {
     return '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">' + sortBtn() + selectBtn() + layoutToggleBtn() + '</div>';
   }
@@ -1497,10 +1523,24 @@
       if (!shList.length) { toast('Nothing to play here yet'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
       if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
-      var sh2 = shList.slice();
-      for (var i = sh2.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = sh2[i]; sh2[i] = sh2[j]; sh2[j] = tmp; }
+      var sh2 = freshShuffle(shList, 'list:' + shList.length + ':' + (shList[0] ? shList[0].videoId : ''));
       App._lastList = sh2;
       App.player.playMix(sh2);
+      App.go('nowplaying'); return;
+    }
+    if (action === 'shuffle-mix') {
+      // jm-v238: Shuffle on a selection/mix draws fresh random songs
+      // from the mix's FULL pool (Party/DJ/etc. show only 30), not a
+      // reorder of the same 30 shown.
+      var smix = (App._mixes || []).filter(function (m) { return m.id === d.mix; })[0];
+      var poolIds = smix ? (smix.pool && smix.pool.length ? smix.pool : smix.songs) : null;
+      var poolSongs = poolIds ? poolIds.map(function (id) { return App.catalog.songById(id); }).filter(Boolean) : (App._lastList || []);
+      if (!poolSongs.length) { toast('Nothing to play here yet'); return; }
+      if (!requireLoginOk()) { App.go('signin'); return; }
+      if (!App.player) { toast('Still loading…'); return; }
+      var shMix = freshShuffle(poolSongs, 'mix:' + d.mix);
+      App._lastList = shMix;
+      App.player.playMix(shMix);
       App.go('nowplaying'); return;
     }
     if (action === 'toggle-layout') {
@@ -1579,8 +1619,7 @@
       if (!shSongs.length) { toast('No songs for this singer'); return; }
       if (!requireLoginOk()) { App.go('signin'); return; }
       if (!App.player) { toast('Still loading…'); return; } // v1.36 (#61)
-      var sh = shSongs.slice();
-      for (var i = sh.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = sh[i]; sh[i] = sh[j]; sh[j] = tmp; }
+      var sh = freshShuffle(shSongs, 'artist:' + d.artist);
       App._lastList = sh;
       App.player.playMix(sh);
       App.go('nowplaying'); return;
@@ -1632,7 +1671,7 @@
     // so a second tap went to repeat-one instead of off; now it is
     // off↔all only. (handleAction gets the dataset, not the element,
     // so find the button by its data-action.)
-    if (action === 'toggle-shuffle') { App.player.setShuffle(!App.player.shuffle); var _sb = document.querySelector('[data-action="toggle-shuffle"]'); if (_sb) _sb.classList.toggle('on', App.player.shuffle); return; }
+    if (action === 'toggle-shuffle') { var _turningOn = !App.player.shuffle; App.player.setShuffle(_turningOn); if (_turningOn && App.player.reshuffleRemaining) App.player.reshuffleRemaining(); var _sb = document.querySelector('[data-action="toggle-shuffle"]'); if (_sb) _sb.classList.toggle('on', App.player.shuffle); return; }
     if (action === 'toggle-repeat') {
       // jm-v215 fix: this used to wipe the drawn repeat icon and put the
       // thin text '↻' back in (so the button shrank to a small faint
@@ -2238,7 +2277,9 @@
       if (!msongs.length) {
         html = '<div class="empty">No songs in this mix yet.</div>';
       } else {
-        html = playAllBtn('▶ Play All') +
+        html = '<div style="display:flex;gap:10px;margin:0 0 12px">' +
+          '<button class="btn" style="flex:1" data-action="play-all">▶ Play All</button>' +
+          '<button class="btn ghost" style="flex:1" data-action="shuffle-mix" data-mix="' + esc(mixId) + '">🔀 Shuffle</button></div>' +
           listToolsHTML() +
           songListHTML(msongs, msongs, { showFav: true });
       }
