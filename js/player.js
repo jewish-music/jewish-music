@@ -490,6 +490,30 @@
     return true;
   };
   Player.prototype.setShuffle = function (b) { this.shuffle = !!b; this._call('setShuffle', [!!b]); this._notify({ type: 'shuffle', value: !!b }); };
+  // jm-v238: turning Shuffle ON reshuffles the songs still to come,
+  // fresh crypto random every press — before, it only set a flag and
+  // the queue kept playing in the same order. Current song keeps playing.
+  Player.prototype.reshuffleRemaining = function () {
+    if (!this.queue || this.queue.length - this.index < 3) return;
+    var idx = [];
+    for (var i = this.index + 1; i < this.queue.length; i++) idx.push(i);
+    for (var a = idx.length - 1; a > 0; a--) {
+      var b;
+      if (window.crypto && crypto.getRandomValues) { var u = new Uint32Array(1); crypto.getRandomValues(u); b = u[0] % (a + 1); }
+      else b = Math.floor(Math.random() * (a + 1));
+      var t = idx[a]; idx[a] = idx[b]; idx[b] = t;
+    }
+    var old = this.queue.slice();
+    for (var k = 0; k < idx.length; k++) this.queue[this.index + 1 + k] = old[idx[k]];
+    if (this._isShimBacked() && this._web && this._web.queue && this._web.queue.length === old.length) {
+      var wold = this._web.queue.slice();
+      for (var m = 0; m < idx.length; m++) this._web.queue[this.index + 1 + m] = wold[idx[m]];
+    } else if (this.native) {
+      this._rebuildNativeQueue();
+    }
+    this._persistQueue();
+    this._notify({ type: 'queue', queue: this.queue, index: this.index });
+  };
   Player.prototype.setRepeat = function (r) { this.repeat = r; this._call('setRepeat', [r]); this._notify({ type: 'repeat', value: r }); };
   Player.prototype.stop = function () {
     this.pause(); this.current = null; this.playing = false; this.position = 0; this.duration = 0;
