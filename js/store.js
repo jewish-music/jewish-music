@@ -462,7 +462,7 @@
     }
     var favIds = Object.keys(this.data.favorites);
     var favSongs = vis(favIds.map(function (id) { return catalog.songById(id); }).filter(Boolean));
-    if (favSongs.length) mixes.push({ id: 'mix-fav', title: 'Your Favorites Mix', sub: favSongs.length + ' songs you loved', emoji: '♪', songs: shuffle(favSongs.slice()).map(function (s) { return s.videoId; }) });
+    if (favSongs.length) mixes.push({ id: 'mix-fav', title: 'Your Favorites Mix', sub: favSongs.length + ' songs you loved', emoji: '♪', songs: shuffle(favSongs.slice()).map(function (s) { return s.videoId; }), pool: favSongs.map(function (s) { return s.videoId; }) });
     // v1.15: "More 8th Day" is a REAL mix, not a blank card — 8th Day's own
     // songs first, filled up with the most-played artist's songs. It used
     // to exist only when there was play history, and its card showed no art.
@@ -485,7 +485,7 @@
           if (eSongs.length < 20 && eSongs.indexOf(s) === -1) eSongs.push(s);
         });
       }
-      if (eSongs.length) mixes.push({ id: 'mix-8thday', title: 'More 8th Day', sub: 'Because you listen to 8th Day', emoji: '♪', songs: shuffle(eSongs).slice(0, 20).map(function (s) { return s.videoId; }) });
+      if (eSongs.length) mixes.push({ id: 'mix-8thday', title: 'More 8th Day', sub: 'Because you listen to 8th Day', emoji: '♪', songs: shuffle(eSongs.slice()).slice(0, 20).map(function (s) { return s.videoId; }), pool: eSongs.map(function (s) { return s.videoId; }) });
     }
     // v1.15: "New & Fresh" is the newest songs by year, newest first
     // (it used to be shuffled, and it ignored the voice filter).
@@ -505,7 +505,7 @@
     var topGenre = Object.keys(genres).sort(function (a, b) { return genres[b] - genres[a]; })[0];
     if (topGenre) {
       var gs = vis(catalog.songs.filter(function (s) { return ((catalog.byId[s.artistId] || {}).g || 'Other') === topGenre; }));
-      if (gs.length > 5) mixes.push({ id: 'mix-genre', title: topGenre + ' Mix', sub: 'Songs in the style you play most', emoji: '♫', songs: boostUp(gs).slice(0, 60).map(function (s) { return s.videoId; }) });
+      if (gs.length > 5) mixes.push({ id: 'mix-genre', title: topGenre + ' Mix', sub: 'Songs in the style you play most', emoji: '♫', songs: shuffle(boostUp(gs).slice(0, 60)).map(function (s) { return s.videoId; }), pool: gs.map(function (s) { return s.videoId; }) });
     }
     // --- Stream D: Discovery mixes ---
     // One visible pool for all of them: vis() already applied the
@@ -521,7 +521,7 @@
     var unplayed = allVis.filter(function (s) { return !played[s.videoId]; });
     if (unplayed.length) {
       var dw = capBoost(seededOrder(unplayed, 'discover-weekly:' + wk));
-      mixes.push({ id: 'mix-discover-weekly', title: 'Discover Weekly', sub: 'Songs you haven\'t heard yet • ' + wk, emoji: '✦', songs: dw.slice(0, 30).map(function (s) { return s.videoId; }) });
+      mixes.push({ id: 'mix-discover-weekly', title: 'Discover Weekly', sub: 'Songs you haven\'t heard yet • ' + wk, emoji: '✦', songs: dw.slice(0, 30).map(function (s) { return s.videoId; }), pool: unplayed.map(function (s) { return s.videoId; }) });
     }
     // 14. New Releases: songs from the CURRENT year. The catalog carries
     // a real year per song (field[6]) — no proxy needed. (The older
@@ -536,7 +536,7 @@
       freshLabel = (thisYear - 1) + '–' + thisYear;
     }
     if (fresh.length) {
-      mixes.push({ id: 'mix-new-releases', title: 'New Releases', sub: 'Fresh songs from ' + freshLabel, emoji: '✦', songs: shuffle(fresh).slice(0, 40).map(function (s) { return s.videoId; }) });
+      mixes.push({ id: 'mix-new-releases', title: 'New Releases', sub: 'Fresh songs from ' + freshLabel, emoji: '✦', songs: shuffle(fresh.slice()).slice(0, 40).map(function (s) { return s.videoId; }), pool: fresh.map(function (s) { return s.videoId; }) });
     }
     // 15. Mood & activity mixes. Signal: the catalog genre (Chill,
     // Chazzanut, Bands, Chasidish, English, Israeli) plus title/album
@@ -576,7 +576,9 @@
       } else {
         picked = boostUp(pool).slice(0, 30);
       }
-      mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: picked.map(function (s) { return s.videoId; }) });
+      // jm-v238: picked order shuffled too — liked/Shmili songs used to
+      // sit at the front every time, so Shuffle/Play reheard them first.
+      mixes.push({ id: mo.id, title: mo.title, sub: mo.sub, emoji: '♪', songs: shuffle(picked).map(function (s) { return s.videoId; }), pool: pool.map(function (s) { return s.videoId; }) });
     });
     // jm-v204: occasion mixes (Kosher Music's "Kosher Music Choice").
     // Same pool rule as the moods (genre or title keywords), but the
@@ -594,7 +596,7 @@
         return oc.genres.indexOf(g) !== -1 || oc.kw.test(hay);
       });
       if (pool.length < 3) return;
-      mixes.push({ id: oc.id, title: oc.title, sub: oc.sub, emoji: '♪', songs: seededOrder(pool, oc.id + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
+      mixes.push({ id: oc.id, title: oc.title, sub: oc.sub, emoji: '♪', songs: seededOrder(pool, oc.id + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }), pool: pool.map(function (s) { return s.videoId; }) });
     });
     // jm-v204: holiday mode — when a holiday is on (Chanukah, Purim,
     // Pesach, Sukkot, from the Hebrew calendar), its songs get a mix.
@@ -608,19 +610,25 @@
           var hay = ((s.title || '') + ' ' + (s.album || '')).toLowerCase();
           return hol.kw.test(hay);
         });
-        if (hpool.length >= 3) mixes.unshift({ id: 'mix-holiday-' + hol.key, title: hol.title, sub: hol.sub, emoji: '✦', songs: seededOrder(hpool, 'holiday:' + hol.key + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }) });
+        if (hpool.length >= 3) mixes.unshift({ id: 'mix-holiday-' + hol.key, title: hol.title, sub: hol.sub, emoji: '✦', songs: seededOrder(hpool, 'holiday:' + hol.key + ':' + wk).slice(0, 30).map(function (s) { return s.videoId; }), pool: hpool.map(function (s) { return s.videoId; }) });
       }
     } catch (e) {}
     // Fallback when there is no history yet: a starter mix from the whole catalog.
     if (!mixes.length) {
       var all = vis(catalog.songs);
-      mixes.push({ id: 'mix-start', title: 'Your Mix', sub: 'Play some songs and mixes will learn your taste', emoji: '♪', songs: shuffle(all).slice(0, 50).map(function (s) { return s.videoId; }) });
+      mixes.push({ id: 'mix-start', title: 'Your Mix', sub: 'Play some songs and mixes will learn your taste', emoji: '♪', songs: shuffle(all.slice()).slice(0, 50).map(function (s) { return s.videoId; }), pool: all.map(function (s) { return s.videoId; }) });
     }
     return mixes;
   };
 
+  // jm-v238: fresh crypto randomness on every call, no seed.
   function shuffle(a) {
-    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    for (var i = a.length - 1; i > 0; i--) {
+      var j;
+      if (window.crypto && crypto.getRandomValues) { var u = new Uint32Array(1); crypto.getRandomValues(u); j = u[0] % (i + 1); }
+      else j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
     return a;
   }
 
