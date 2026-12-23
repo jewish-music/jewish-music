@@ -2167,6 +2167,10 @@
     }
     // jm-v232: never a section header over an empty body, and never
     // a 0-songs placeholder mix while the catalog is still loading.
+    // jm-v239: DJ & Remixes first in the sideways row (his request).
+    mixesOrdered = mixesOrdered.slice().sort(function (a, b) {
+      return (a.id === 'mood-dj' ? 0 : 1) - (b.id === 'mood-dj' ? 0 : 1);
+    });
     var mixesShown = mixesOrdered.filter(function (m) { return (m.songs || []).length; });
     if (mixesShown.length) {
       h += '<div class="sec">' + secHead(mixesTitle) +
