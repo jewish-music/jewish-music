@@ -446,6 +446,10 @@ label.fl{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margi
   padding:14px 16px;margin:0 0 14px;line-height:1.5}
 .recognize-title{font-size:17px;font-weight:800}
 .recognize-artist{color:var(--muted);font-size:13.5px;margin-top:2px}
+.recognize-wrap{position:relative}
+.recognize-wrap .recognize-box{padding-right:44px}
+.recognize-close{position:absolute;top:6px;right:6px;width:34px;height:34px;border:0;border-radius:50%;
+  background:transparent;color:var(--muted);font-size:15px;cursor:pointer}
 /* v1.22: never show the browser's own clear x in a search box — the app
    has its own ✕ button, and two x's is the bug. */
 input[type="search"]::-webkit-search-cancel-button{display:none}
