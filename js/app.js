@@ -2994,7 +2994,7 @@
   }
 
   /* ---------- song recognition (AudD) ----------
-     "Recognize a song" on the Search screen: record ~8 seconds, send
+     "Recognize a song" on the Search screen: record ~12 seconds, send
      it to AudD, show title/artist, and offer the matching catalog
      song (women/hidden/acapella filters apply, same as search).
      Recording: native bridge first when present —
@@ -3123,7 +3123,7 @@
     if (App._recognizing) return;
     var box = document.getElementById('recognize-result');
     var btn = document.querySelector('[data-action="recognize-song"]');
-    var seconds = 8;
+    var seconds = 12; // longer listen = better fingerprint in a noisy room
     var gen = (App._recognizeGen = (App._recognizeGen || 0) + 1);
     App._recognizing = true;
     if (btn) { btn.disabled = true; btn.textContent = '🎧 Listening… ' + seconds; }
@@ -3161,8 +3161,8 @@
       }
       var res = data.result;
       if (!res || !res.title) {
-        finish('<div class="recognize-box">No match found. Try again closer to the music, ' +
-          'with a louder part of the song.</div>');
+        finish('<div class="recognize-box">No match found. Hold the phone closer to the music and try a louder part. ' +
+          'Some songs, especially chasidish ones not on Spotify or Apple Music, are not in the recognition database at all.</div>');
         return;
       }
       var title = res.title, artist = res.artist || '';
