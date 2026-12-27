@@ -1868,7 +1868,7 @@
           if (cmd.cmd === 'next') { App.player.next(); return; }
           if (cmd.cmd === 'prev') { App.player.prev(); return; }
           if (cmd.cmd === 'play-query') {
-            var hits = App.catalog.search(cmd.query, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'));
+            var hits = App.catalog.search(cmd.query, App.store.get('voiceFilter'), App.store.get('hiddenSongs'), App.store.get('hiddenArtists'), 100);
             if (!hits.length) { toast('No match for "' + cmd.query + '"'); return; }
             if (!requireLoginOk()) { App.go('signin'); return; }
             App._lastList = hits;
@@ -2708,6 +2708,7 @@
       return ' data-letter="' + L + '"';
     }
     var h = '';
+    if (q) h += '<div style="color:var(--muted);margin:4px 2px 10px">' + artists.length + (artists.length === 1 ? ' singer' : ' singers') + ' match “' + esc(App.singersQ) + '”</div>';
     if ((App.singersLayout || 'grid') === 'grid') {
       h = '<div class="singers-grid">' + list.map(function (a) {
         return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '"' + letterAttr(a) + ' style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
@@ -2815,6 +2816,23 @@
     if (rec) return rec;
     return '<div class="empty"><div class="big">🔍</div>' + hint + '</div>';
   }
+  // jm-v241: search returns EVERY match for any query; the headings
+  // show the true totals and rendering is paged with "Show more"
+  // (songs 100 at a time, singers/albums/lyrics 20) so a short query
+  // like "sh" is not silently capped at half its results. Page sizes
+  // reset whenever the query (or search context) changes.
+  function searchPageState(q, ctx) {
+    var key = ctx + '|' + q;
+    if (!App._searchPage || App._searchPage.key !== key) {
+      App._searchPage = { key: key, songs: 100, singers: 20, lyrics: 20, albums: 20 };
+    }
+    return App._searchPage;
+  }
+  function searchMoreBtn(kind, total, shown) {
+    if (shown >= total) return '';
+    return '<button class="btn block" data-action="show-more-search" data-kind="' + kind +
+      '" style="margin-top:12px">Show more (' + (total - shown) + ' more of ' + total + ')</button>';
+  }
   function searchResultsHTML(q) {
     // Contextual search: from Settings search settings; from a singers /
     // albums / songs list search that list; everywhere else the global
@@ -2824,21 +2842,23 @@
     if (from.route === 'list' && from.arg && from.arg[0] === 'singers') {
       if (!q.trim()) return emptySearchHTML('Search singers…');
       var sa = App.catalog.matchArtists(
-        App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q).slice(0, 20);
+        App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q);
       if (!sa.length) return '<div class="empty">No singer matches “' + esc(q) + '”.</div>';
-      return '<div class="group"><h3>Singers</h3>' + sa.map(function (a) {
+      var spg = searchPageState(q, 'singers');
+      return '<div class="group"><h3>Singers (' + sa.length + ')</h3>' + sa.slice(0, spg.singers).map(function (a) {
         return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
-      }).join('') + '</div>';
+      }).join('') + searchMoreBtn('singers', sa.length, Math.min(spg.singers, sa.length)) + '</div>';
     }
     if (from.route === 'list' && from.arg && from.arg[0] === 'albums') {
       if (!q.trim()) return emptySearchHTML('Search albums…');
       var al = App.catalog.visibleAlbums().filter(function (x) {
         return App.catalog.matchesQuery(q, x.name + ' ' + x.artist);
-      }).slice(0, 20);
+      });
       if (!al.length) return '<div class="empty">No album matches “' + esc(q) + '”.</div>';
-      return '<div class="group"><h3>Albums</h3>' + al.map(function (x) {
+      var apg = searchPageState(q, 'albums');
+      return '<div class="group"><h3>Albums (' + al.length + ')</h3>' + al.slice(0, apg.albums).map(function (x) {
         return '<button class="setrow" data-album="' + esc(x.artistId + '/' + x.name) + '"><img src="' + esc(thumbSmallUrl(x.cover)) + '" style="width:52px;height:52px;border-radius:10px;object-fit:cover;background:var(--card2)"><span class="mid"><span class="t">' + esc(x.name) + '</span><span class="s">' + esc(x.artist) + ' • ' + x.count + ' songs</span></span><span class="chev">' + chevSvg() + '</span></button>';
-      }).join('') + '</div>';
+      }).join('') + searchMoreBtn('albums', al.length, Math.min(apg.albums, al.length)) + '</div>';
     }
     if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'videos', 'featured'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
       if (!q.trim()) return emptySearchHTML('Search songs in this list…');
@@ -2869,27 +2889,29 @@
     // or a plain singer like Chaim Horowitz looks "missing" with no clue why.
     if (!res.length && !lyr.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.' + (App.catalog.acapellaOnly ? '<br>Acapella Only is on — turn it off in Settings to see every singer.' : (App.catalog.noAcapella ? '<br>No Acapella is on — turn it off in Settings to see every singer.' : '')) + '</div>';
     var artists = App.catalog.matchArtists(
-      App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q).slice(0, 5);
+      App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q);
+    var pg = searchPageState(q, 'global');
     var h = '';
     if (artists.length) {
-      h += '<div class="group"><h3>Singers</h3>' + artists.map(function (a) {
+      h += '<div class="group"><h3>Singers (' + artists.length + ')</h3>' + artists.slice(0, pg.singers).map(function (a) {
         return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
-      }).join('') + '</div>';
+      }).join('') + searchMoreBtn('singers', artists.length, Math.min(pg.singers, artists.length)) + '</div>';
     }
     if (res.length) {
-      h += '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs (' + res.length + ')</h3>' + listToolsInlineHTML() + '</div>' + songListHTML(res, res, { showFav: true }) + '</div>';
+      h += '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs (' + res.length + ')</h3>' + listToolsInlineHTML() + '</div>' + songListHTML(res.slice(0, pg.songs), res, { showFav: true }) + searchMoreBtn('songs', res.length, Math.min(pg.songs, res.length)) + '</div>';
     }
     // Stream E: matching lyric lines — tap a row to play the song, tap
     // the 🎤 to play it and open its lyrics.
     if (lyr.length) {
-      h += '<div class="group"><h3>Lyrics (' + lyr.length + ')</h3><div class="vlist">' + lyr.map(function (m) {
-        var snip = m.line.length > 70 ? m.line.slice(0, 70) + '…' : m.line;
+      h += '<div class="group"><h3>Lyrics (' + lyr.length + ')</h3><div class="vlist">' + lyr.slice(0, pg.lyrics).map(function (m) {
+        var line = App.catalog.lyricsLineFor ? App.catalog.lyricsLineFor(m) : (m.line || '');
+        var snip = line.length > 70 ? line.slice(0, 70) + '…' : line;
         return '<button class="songrow" data-play="' + esc(m.song.videoId) + '">' +
           '<img loading="lazy" src="' + esc(thumb(m.song)) + '" alt="">' +
           '<span class="mid"><span class="t">' + esc(m.song.title) + '</span>' +
           '<span class="s" style="display:block">' + esc(m.song.artist) + ' • “' + esc(snip) + '”</span></span>' +
           '<span class="lyr-mic" data-action="open-lyrics-for" data-song="' + esc(m.song.videoId) + '" title="Lyrics">🎤</span></button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div>' + searchMoreBtn('lyrics', lyr.length, Math.min(pg.lyrics, lyr.length)) + '</div>';
     }
     return h;
   }
@@ -3042,8 +3064,8 @@
       var title = res.title, artist = res.artist || '';
       // Match against the catalog with the usual filters on.
       var vf = App.store.get('voiceFilter'), hid = App.store.get('hiddenSongs'), hidA = App.store.get('hiddenArtists');
-      var hits = App.catalog.search(artist + ' ' + title, vf, hid, hidA);
-      if (!hits.length) hits = App.catalog.search(title, vf, hid, hidA);
+      var hits = App.catalog.search(artist + ' ' + title, vf, hid, hidA, 100);
+      if (!hits.length) hits = App.catalog.search(title, vf, hid, hidA, 100);
       hits = hits.filter(function (s) {
         return App.catalog.matchesQuery(title, s.title) ||
           (artist && App.catalog.matchesQuery(artist, s.artist + ' ' + s.artistHebrew));
@@ -4746,6 +4768,13 @@
     if (a === 'show-more-singers') {
       App._singersShown = (App._singersShown || 60) + 60;
       var sr3 = $('#singers-results'); if (sr3) sr3.innerHTML = singersResultsHTML();
+      return;
+    }
+    if (a === 'show-more-search') {
+      var pg2 = App._searchPage;
+      if (pg2 && pg2[d.kind] != null) pg2[d.kind] += (d.kind === 'songs' ? 100 : 20);
+      var sres = $('#search-results');
+      if (sres) sres.innerHTML = searchResultsHTML(App.searchQ || '');
       return;
     }
     if (a === 'play-selected-singers') {
