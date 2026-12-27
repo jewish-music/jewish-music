@@ -600,6 +600,7 @@ input[type="search"]::-ms-clear{display:none}
   border:1px solid var(--accent);border-radius:var(--radius);padding:12px 14px;margin:4px 0 14px}
 /* jm-v168: the update notice is a centered pop-up, not a bar on top. */
 .update-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:24px}
+.update-modal .ub-s{font-size:13px;opacity:.75;line-height:1.4}
 .update-modal .update-card{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;background:#211d1a;border:1px solid var(--accent);border-radius:var(--radius);padding:24px 20px;max-width:320px;width:100%;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.6)}
 .update-modal .ub-ic{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-text);font-size:20px;font-weight:800}
 .update-modal .ub-t{font-weight:700;font-size:16px;line-height:1.35}
