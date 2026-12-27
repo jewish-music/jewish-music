@@ -33,6 +33,29 @@
     _adminSettings: {} // app_settings key/value (default_max_devices, ...)
   };
   window.JMApp = App;
+  // #15 long-press icon "Resume playing": native calls this (retrying);
+  // take it immediately, play persisted queue/history once ready.
+  window.__jmResumeShortcut = function () {
+    window.__jmResumeShortcutPending = false;
+    var tries = 0;
+    (function attempt() {
+      tries++;
+      try {
+        if (App.player && App.catalog && App.catalog.loaded && App.store) {
+          if (App.player.current && App.player.queue && App.player.queue.length) { App.player.resume(); return; }
+          var ids = App.store.get('queue') || [];
+          var songs = ids.map(function (id) { return App.catalog.songById(id); }).filter(Boolean);
+          if (!songs.length) {
+            var hist = App.store.get('history') || [];
+            songs = hist.map(function (h) { return App.catalog.songById(h.videoId); }).filter(Boolean);
+          }
+          if (songs.length) { App.player.playSong(songs[0], songs); return; }
+        }
+      } catch (e) {}
+      if (tries < 40) setTimeout(attempt, 500);
+    })();
+    return true;
+  };
 
   /* ---------- helpers ---------- */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -888,6 +911,7 @@
     }
     // v1.18: Singers page search — filters the artists live as you type.
     if (route === 'list' && arg && arg[0] === 'singers') {
+      refreshSingersAZ();
       var sinp = $('#singers-input');
       if (sinp) {
         sinp.addEventListener('input', function () {
@@ -895,6 +919,7 @@
           App._singersShown = 60; // a new search starts at the first 60
           var sres = $('#singers-results');
           if (sres) sres.innerHTML = singersResultsHTML();
+          refreshSingersAZ();
         });
       }
     }
@@ -1628,14 +1653,16 @@
       var pos = App.player.position || 0;
       var dur = App.player.duration || 0;
       var np = pos + (action === 'seek-back-10' ? -10 : 10);
-      App.player.seekTo(Math.max(0, dur ? Math.min(dur, np) : np));
+      var target = Math.max(0, dur ? Math.min(dur, np) : np);
+      if (!castSeek(target)) App.player.seekTo(target);
       App.renderNowPlaying(); return;
     }
     if (action === 'lyric-seek') {
       // v1.24 (Task N): tap a lyric line to jump to it — synced lyrics
       // only; plain lyrics have no line times (no-op + toast).
       if (!App._lyrics || App._lyrics.kind !== 'synced') { toast('These lyrics have no timing to jump to'); return; }
-      App.player.seekTo(parseFloat(d.t) || 0); return;
+      if (!castSeek(parseFloat(d.t) || 0)) App.player.seekTo(parseFloat(d.t) || 0);
+      return;
     }
     if (action === 'remove-from-queue') {
       // v1.24 (Task N): ✕ on an Up Next row.
@@ -1688,7 +1715,10 @@
       if (App.player.mode === 'audio' && !hasRealVideo(App.player.current)) { toast('No video for this song'); return; }
       App.player.setMode(App.player.mode === 'audio' ? 'video' : 'audio'); App.renderNowPlaying(); return;
     }
-    if (action === 'toggle-play') { App.player.toggle(); App.renderNowPlaying(); return; }
+    if (action === 'toggle-play') {
+      if (castTogglePlay()) { App.renderNowPlaying(); return; }
+      App.player.toggle(); App.renderNowPlaying(); return;
+    }
     // Stream D: thumbs up / down on Now Playing. Tap again to clear.
     // Like boosts the artist/genre in future mixes, dislike hides the
     // song from every mix (store.songRatings). Buttons flip in place —
@@ -1765,6 +1795,33 @@
         toast('Translation is not available right now — check your connection and try again.');
         if (tbtn) tbtn.textContent = '🌐 Translate to English';
       });
+      return;
+    }
+    if (action === 'recognize-song') { recognizeSong(); return; }
+    if (action === 'save-audd-token') {
+      var tokEl = document.getElementById('audd-token');
+      var tokVal = tokEl ? tokEl.value.trim() : '';
+      App.store.set('auddToken', tokVal);
+      toast(tokVal ? 'Song recognition token saved' : 'Song recognition token cleared');
+      return;
+    }
+    if (action === 'recognize-search') {
+      var rq2 = (d.q || '').trim();
+      var rinp = document.getElementById('search-input');
+      if (rinp) rinp.value = rq2;
+      App.searchQ = rq2;
+      var rres = document.getElementById('search-results');
+      if (rres) rres.innerHTML = searchResultsHTML(rq2);
+      return;
+    }
+    if (action === 'cast') { startCast(); return; }
+    if (action === 'pip') { try { if (window.JM && window.JM.enterPip) window.JM.enterPip(); } catch (e) {} return; }
+    if (action === 'cast-stop') {
+      hideSheet();
+      try {
+        var ctx2 = window.cast.framework.CastContext.getInstance();
+        ctx2.endCurrentSession(true);
+      } catch (e) {}
       return;
     }
     // Stream E: voice search — say a song or singer, it fills the search
@@ -2328,7 +2385,11 @@
         '</div></div>' +
         '<div class="searchbar">🔍<input id="singers-input" type="text" placeholder="Search singers…" autocomplete="off" value="' + esc(App.singersQ || '') + '">' +
         '<button class="clr" data-action="clear-singers-search">✕</button></div>' +
-        '<div id="singers-results">' + singersResultsHTML() + '</div>';
+        // A–Z fast-scroll strip on the right edge (hidden while
+        // searching — the filtered list is short already).
+        '<div class="singers-wrap' + ((App.singersQ || '').trim() ? ' searching' : '') + '" id="singers-wrap">' +
+        '<div id="singers-results">' + singersResultsHTML() + '</div>' +
+        singersAZHTML() + '</div>';
     } else if (kind === 'albums') {
       title = 'Albums';
       html = '<div class="grid2">' + c.visibleAlbums().slice(0, 120).map(function (al) {
@@ -2517,11 +2578,117 @@
   // three small buttons (Sort / Select / List), and the page no longer
   // renders all 514 singers at once (that is what made opening it slow).
   // It shows the first 60 and loads 60 more per "Show more" tap.
-  function singersResultsHTML() {
-    var q = (App.singersQ || '').trim().toLowerCase();
+  // A–Z fast scroll on the Singers page: letter of a singer, the strip
+  // itself, and the jump. Jumping loads enough singers (in 60s) to
+  // include the letter, then scrolls the first singer of that letter
+  // to the top of the scroll area. Works in grid and list, A–Z and
+  // Z–A; a letter with no singers jumps to the next letter that has
+  // some, in the current sort direction.
+  function singerLetter(a) {
+    var L = (a.n || '?').trim().charAt(0).toUpperCase();
+    return /[A-Z]/.test(L) ? L : '#';
+  }
+  function singersAZOrder() {
+    var letters = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    return App._singersSort === 'za' ? letters.reverse() : letters;
+  }
+  function singersAZHTML() {
+    if ((App.singersQ || '').trim()) return '';
+    return '<div class="singers-az" id="singers-az" aria-label="Jump to letter">' +
+      singersAZOrder().map(function (L) {
+        return '<button type="button" data-az-letter="' + L + '" aria-label="Jump to ' + L + '">' + L + '</button>';
+      }).join('') + '</div><div class="singers-az-bubble" id="singers-az-bubble" aria-hidden="true"></div>';
+  }
+  function jumpToSingerLetter(letter) {
     var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'));
-    if (q) artists = artists.filter(function (a) { return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q) !== -1; });
     if (App._singersSort === 'za') artists = artists.slice().reverse();
+    if (!artists.length) return;
+    var order = singersAZOrder();
+    var targetPos = order.indexOf(letter);
+    var idx = -1;
+    for (var i = 0; i < artists.length; i++) {
+      if (order.indexOf(singerLetter(artists[i])) >= targetPos) { idx = i; break; }
+    }
+    if (idx === -1) idx = artists.length - 1;
+    var need = Math.ceil((idx + 1) / 60) * 60;
+    if ((App._singersShown || 60) < need) {
+      App._singersShown = need;
+      var sr = $('#singers-results');
+      if (sr) sr.innerHTML = singersResultsHTML();
+    }
+    var foundLetter = singerLetter(artists[idx]);
+    var el = document.querySelector('#singers-results [data-letter="' + foundLetter + '"]');
+    var main = $('#screen');
+    if (el && main) {
+      var top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 8;
+      main.scrollTop = Math.max(0, top);
+    }
+    document.querySelectorAll('#singers-az button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.azLetter === letter);
+    });
+    var bubble = $('#singers-az-bubble');
+    if (bubble) {
+      bubble.textContent = letter;
+      bubble.classList.add('show');
+      clearTimeout(App._azBubbleTimer);
+      App._azBubbleTimer = setTimeout(function () { bubble.classList.remove('show'); }, 600);
+    }
+  }
+  // Tap or drag along the strip. Pointer events + touch-action:none
+  // (CSS) so scrubbing letters does not scroll the page instead.
+  function bindSingersAZ() {
+    var strip = $('#singers-az');
+    if (!strip || strip.dataset.azbound) return;
+    strip.dataset.azbound = '1';
+    var scrubbing = false;
+    function letterAt(e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-az-letter]') : null;
+      if (t) return t.dataset.azLetter;
+      var r = strip.getBoundingClientRect();
+      var letters = singersAZOrder();
+      var pos = Math.floor((e.clientY - r.top) / r.height * letters.length);
+      return letters[Math.max(0, Math.min(letters.length - 1, pos))];
+    }
+    strip.addEventListener('pointerdown', function (e) {
+      scrubbing = true;
+      try { strip.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+      jumpToSingerLetter(letterAt(e));
+    });
+    strip.addEventListener('pointermove', function (e) {
+      if (!scrubbing) return;
+      e.preventDefault();
+      jumpToSingerLetter(letterAt(e));
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+      strip.addEventListener(ev, function () { scrubbing = false; });
+    });
+  }
+  // Show/hide the strip as the singers search box fills and clears.
+  function refreshSingersAZ() {
+    var wrap = $('#singers-wrap');
+    if (!wrap) return;
+    var searching = !!(App.singersQ || '').trim();
+    wrap.classList.toggle('searching', searching);
+    var strip = $('#singers-az'), bubble = $('#singers-az-bubble');
+    if (searching) {
+      if (strip) strip.style.display = 'none';
+      if (bubble) bubble.style.display = 'none';
+      return;
+    }
+    if (!strip) wrap.insertAdjacentHTML('beforeend', singersAZHTML());
+    else strip.style.display = '';
+    if (bubble) bubble.style.display = '';
+    bindSingersAZ();
+  }
+
+  function singersResultsHTML() {
+    var q = (App.singersQ || '').trim();
+    var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists'));
+    // Folded Hebrew/English matching: "chaim" lists חיים singers,
+    // "חיים" lists Chaim/Haim, misspellings still find the singer.
+    if (q) artists = App.catalog.matchArtists(artists, q);
+    else if (App._singersSort === 'za') artists = artists.slice().reverse();
     if (!artists.length) return '<div class="empty">No singers found' + (q ? ' for “' + esc(App.singersQ) + '”' : '') + '.</div>';
     var shown = Math.min(App._singersShown || 60, artists.length);
     var list = artists.slice(0, shown);
@@ -2531,18 +2698,26 @@
       var on = !!App._selectedSingers[id];
       return '<span class="selbox' + (on ? ' on' : '') + '" style="position:absolute;top:6px;left:6px;z-index:2">' + (on ? '✓' : '') + '</span>';
     }
+    // First singer of each letter carries the A–Z jump anchor.
+    var seenLetter = {};
+    function letterAttr(a) {
+      if (q) return '';
+      var L = singerLetter(a);
+      if (seenLetter[L]) return '';
+      seenLetter[L] = 1;
+      return ' data-letter="' + L + '"';
+    }
     var h = '';
     if ((App.singersLayout || 'grid') === 'grid') {
       h = '<div class="singers-grid">' + list.map(function (a) {
-        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '" style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
+        return '<button class="sgcell' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '"' + letterAttr(a) + ' style="position:relative">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="n">' + esc(a.n) + '</span><span class="s">' + (a.songs || []).length + ' songs</span></button>';
       }).join('') + '</div>';
     } else {
       var cur = '';
       list.forEach(function (a) {
-        var L = (a.n || '?').trim().charAt(0).toUpperCase();
-        if (!/[A-Z]/.test(L)) L = '#';
-        if (L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
-        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '">' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
+        var L = singerLetter(a);
+        if (!q && L !== cur) { cur = L; h += '<div class="letterhead">' + esc(L) + '</div>'; }
+        h += '<button class="artistrow' + (App._selectedSingers[a.id] ? ' sel' : '') + '" data-singer="' + esc(a.id) + '"' + letterAttr(a) + '>' + sgCheck(a.id) + '<img loading="lazy" src="' + esc(a.thumb || '') + '" alt="" onerror="this.src=\'https://i.ytimg.com/vi/' + esc(a.av || '') + '/mqdefault.jpg\'"><span class="mid" style="flex:1;min-width:0"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + ' • ' + (a.songs || []).length + ' songs</span></span><span class="menu" data-artist-menu="' + esc(a.id) + '">⋮</span></button>';
       });
     }
     if (shown < artists.length) {
@@ -2590,6 +2765,8 @@
     { label: 'Default Video Quality', sub: 'Quality when a video plays', group: 'Streaming, Data & Storage', key: 'videoQuality' },
     { label: 'Offline-only mode', sub: 'Show just downloaded songs', group: 'Streaming, Data & Storage', key: 'offlineOnly' },
     { label: 'Wi-Fi-only downloads', sub: 'Downloads wait for Wi-Fi', group: 'Streaming, Data & Storage', key: 'wifiOnlyDownloads' },
+    { label: 'Download quality', sub: 'Low, Normal or High for offline songs', group: 'Streaming, Data & Storage', key: 'downloadQuality' },
+    { label: 'Song recognition token', sub: 'AudD token for Recognize a song', group: 'Song Recognition', key: '' },
     { label: 'Storage & Cache', sub: 'Downloads, storage, clear cache', group: 'Streaming, Data & Storage', key: 'clear-cache' },
     { label: 'Double-Tap Headset Button', sub: 'What a double-tap on the headset does', group: 'Headphones, Car & Screen', key: 'headsetDoubleTap' },
     { label: 'Triple-Tap Headset Button', sub: 'What a triple-tap on the headset does', group: 'Headphones, Car & Screen', key: 'headsetTripleTap' },
@@ -2646,9 +2823,8 @@
     if (from.route === 'settings') return settingsSearchHTML(q);
     if (from.route === 'list' && from.arg && from.arg[0] === 'singers') {
       if (!q.trim()) return emptySearchHTML('Search singers…');
-      var sa = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
-        return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
-      }).slice(0, 20);
+      var sa = App.catalog.matchArtists(
+        App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q).slice(0, 20);
       if (!sa.length) return '<div class="empty">No singer matches “' + esc(q) + '”.</div>';
       return '<div class="group"><h3>Singers</h3>' + sa.map(function (a) {
         return '<button class="artistrow" data-singer="' + esc(a.id) + '"><img loading="lazy" src="' + esc(a.thumb || '') + '" alt=""><span style="flex:1"><span class="t" style="display:block">' + esc(a.n) + '</span><span class="s" style="display:block">' + esc(a.h || '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
@@ -2657,7 +2833,7 @@
     if (from.route === 'list' && from.arg && from.arg[0] === 'albums') {
       if (!q.trim()) return emptySearchHTML('Search albums…');
       var al = App.catalog.visibleAlbums().filter(function (x) {
-        return (x.name + ' ' + x.artist).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
+        return App.catalog.matchesQuery(q, x.name + ' ' + x.artist);
       }).slice(0, 20);
       if (!al.length) return '<div class="empty">No album matches “' + esc(q) + '”.</div>';
       return '<div class="group"><h3>Albums</h3>' + al.map(function (x) {
@@ -2666,14 +2842,15 @@
     }
     if (from.route === 'list' && from.arg && ['genre', 'quickpicks', 'latest', 'mix', 'videos', 'featured'].indexOf(from.arg[0]) !== -1 && App._lastList && App._lastList.length) {
       if (!q.trim()) return emptySearchHTML('Search songs in this list…');
-      var needle = q.trim().toLowerCase();
       var lr = App._lastList.filter(function (sg) {
         // v1.36 (#60): song objects have title/artist/artistHebrew/
         // album — the old code read sg.t/sg.a/sg.h, which do not exist,
         // so every in-list search returned nothing. Only real list/
         // kinds are searched here (playlist/favorites/downloads are
-        // separate routes, not list kinds).
-        return ((sg.title || '') + ' ' + (sg.artist || '') + ' ' + (sg.artistHebrew || '') + ' ' + (sg.album || '')).toLowerCase().indexOf(needle) !== -1;
+        // separate routes, not list kinds). Folded matching, so a
+        // Latin query finds the Hebrew name and the other way round.
+        return App.catalog.matchesQuery(q,
+          (sg.title || '') + ' ' + (sg.artist || '') + ' ' + (sg.artistHebrew || '') + ' ' + (sg.album || ''));
       });
       if (!lr.length) return '<div class="empty">No song in this list matches “' + esc(q) + '”.</div>';
       return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Songs in this list (' + lr.length + ')</h3>' + listToolsInlineHTML() + '</div>' + songListHTML(lr, lr, { showFav: true }) + '</div>';
@@ -2691,9 +2868,8 @@
     // v1.22: when Acapella Only is on, most singers are hidden — say so,
     // or a plain singer like Chaim Horowitz looks "missing" with no clue why.
     if (!res.length && !lyr.length) return '<div class="empty">No results for “' + esc(q) + '”.<br>Try a singer or album name.' + (App.catalog.acapellaOnly ? '<br>Acapella Only is on — turn it off in Settings to see every singer.' : (App.catalog.noAcapella ? '<br>No Acapella is on — turn it off in Settings to see every singer.' : '')) + '</div>';
-    var artists = App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')).filter(function (a) {
-      return (a.n + ' ' + (a.h || '')).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1;
-    }).slice(0, 5);
+    var artists = App.catalog.matchArtists(
+      App.catalog.visibleArtists(App.store.get('voiceFilter'), App.store.get('hiddenArtists')), q).slice(0, 5);
     var h = '';
     if (artists.length) {
       h += '<div class="group"><h3>Singers</h3>' + artists.map(function (a) {
@@ -2718,6 +2894,400 @@
     return h;
   }
 
+  /* ---------- song recognition (AudD) ----------
+     "Recognize a song" on the Search screen: record ~8 seconds, send
+     it to AudD, show title/artist, and offer the matching catalog
+     song (women/hidden/acapella filters apply, same as search).
+     Recording: native bridge first when present —
+     JM.recordAudio(seconds, callbackName) [or the older name
+     JM.recordAudioBase64] must invoke window[callbackName] with a
+     base64 string, a data URL, {base64, mimeType}, or an error
+     string starting "ERROR"; a returned Promise/string is also
+     accepted. Otherwise web getUserMedia + MediaRecorder.
+     Token: Settings "Song recognition token" (store auddToken);
+     empty uses AudD's shared 'test' token, which has a small limit. */
+  function base64ToBlob(b64, mime) {
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime || 'audio/wav' });
+  }
+  function recordNativeAudio(seconds) {
+    return new Promise(function (resolve, reject) {
+      var jm = window.JM || {};
+      var fn = (typeof jm.recordAudio === 'function') ? jm.recordAudio
+        : (typeof jm.recordAudioBase64 === 'function') ? jm.recordAudioBase64 : null;
+      if (!fn) { reject(new Error('no-native-recorder')); return; }
+      var cbName = '__jmRecognizeCb' + Date.now();
+      var done = false;
+      var timer = setTimeout(function () { finish(new Error('Recording timed out')); }, (seconds + 20) * 1000);
+      function finish(err, val) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+        if (err) reject(err); else resolve(val);
+      }
+      function handle(val) {
+        if (val == null || val === '') { finish(new Error('No audio was recorded')); return; }
+        if (typeof val === 'object') {
+          if (val.error) { finish(new Error(String(val.error))); return; }
+          val = val.base64 || val.data || '';
+          if (!val) { finish(new Error('No audio was recorded')); return; }
+          handle(val);
+          return;
+        }
+        val = String(val);
+        if (/^error[:\s]/i.test(val)) { finish(new Error(val.replace(/^error[:\s]*/i, ''))); return; }
+        var mime = 'audio/wav', b64 = val;
+        var m = val.match(/^data:([^;,]+)[^,]*,(.*)$/);
+        if (m) { mime = m[1]; b64 = m[2]; }
+        try { finish(null, base64ToBlob(b64, mime)); }
+        catch (e) { finish(new Error('The recording could not be read')); }
+      }
+      window[cbName] = handle;
+      try {
+        var ret = fn.call(jm, seconds, cbName);
+        if (ret && typeof ret.then === 'function') ret.then(handle, function (e) { finish(e instanceof Error ? e : new Error(String(e || 'Recording failed'))); });
+        else if (typeof ret === 'string' && ret) handle(ret);
+      } catch (e) { finish(e); }
+    });
+  }
+  function recordWebAudio(seconds) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
+        typeof MediaRecorder === 'undefined') {
+      return Promise.reject(new Error('no-web-recorder'));
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      return new Promise(function (resolve, reject) {
+        var mime = '';
+        ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].forEach(function (m) {
+          if (!mime && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
+        });
+        var rec;
+        try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+        catch (e) { stream.getTracks().forEach(function (t) { t.stop(); }); reject(e); return; }
+        var chunks = [];
+        rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onerror = function () {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          reject(new Error('Recording failed'));
+        };
+        rec.onstop = function () {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          resolve(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }));
+        };
+        rec.start();
+        setTimeout(function () { try { rec.stop(); } catch (e) {} }, seconds * 1000);
+      });
+    });
+  }
+  function recognizeErrorText(err) {
+    var msg = String((err && err.message) || err || '');
+    if (/not-allowed|permission|denied|blocked/i.test(msg) || (err && err.name === 'NotAllowedError')) {
+      return 'Microphone is blocked — allow it to recognize a song.';
+    }
+    if (/no-native-recorder|no-web-recorder|not supported/i.test(msg)) {
+      return 'Recording is not supported here — try the Android app or Chrome.';
+    }
+    if (/limit|quota|too many/i.test(msg)) {
+      return 'The recognition limit was reached — add your own AudD token in Settings, or try again later.';
+    }
+    if (/network|fetch|failed to fetch/i.test(msg)) return 'Recognition needs an internet connection.';
+    return msg || 'Recognition did not work — try again.';
+  }
+  function recognizeSong() {
+    if (App._recognizing) return;
+    var box = document.getElementById('recognize-result');
+    var btn = document.querySelector('[data-action="recognize-song"]');
+    var seconds = 8;
+    App._recognizing = true;
+    if (btn) { btn.disabled = true; btn.textContent = '🎧 Listening… ' + seconds; }
+    if (box) box.innerHTML = '<div class="recognize-box">Listening… hold the phone near the music.</div>';
+    var left = seconds;
+    var tick = setInterval(function () {
+      left--;
+      if (btn && left > 0) btn.textContent = '🎧 Listening… ' + left;
+    }, 1000);
+    function finish(html) {
+      clearInterval(tick);
+      App._recognizing = false;
+      if (btn) { btn.disabled = false; btn.textContent = '🎧 Recognize a song'; }
+      if (box) box.innerHTML = html;
+    }
+    var hasNative = !!(window.JM && (typeof window.JM.recordAudio === 'function' ||
+      typeof window.JM.recordAudioBase64 === 'function'));
+    (hasNative ? recordNativeAudio(seconds) : recordWebAudio(seconds)).then(function (blob) {
+      if (btn) btn.textContent = '🎧 Checking…';
+      if (box) box.innerHTML = '<div class="recognize-box">Checking what song this is…</div>';
+      var token = String(App.store.get('auddToken') || '').trim() || 'test';
+      var ext = /mp4|m4a/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : /wav/.test(blob.type) ? 'wav' : 'webm';
+      var fd = new FormData();
+      fd.append('api_token', token);
+      fd.append('file', blob, 'recognize.' + ext);
+      fd.append('return', 'apple_music,spotify');
+      return fetch('https://api.audd.io/', { method: 'POST', body: fd });
+    }).then(function (r) {
+      return r.json().catch(function () { throw new Error('Recognition service did not answer — try again.'); });
+    }).then(function (data) {
+      if (!data || data.status === 'error') {
+        var em = (data && data.error && (data.error.error_message || data.error.message)) || '';
+        throw new Error(em || 'Recognition did not work — try again.');
+      }
+      var res = data.result;
+      if (!res || !res.title) {
+        finish('<div class="recognize-box">No match found. Try again closer to the music, ' +
+          'with a louder part of the song.</div>');
+        return;
+      }
+      var title = res.title, artist = res.artist || '';
+      // Match against the catalog with the usual filters on.
+      var vf = App.store.get('voiceFilter'), hid = App.store.get('hiddenSongs'), hidA = App.store.get('hiddenArtists');
+      var hits = App.catalog.search(artist + ' ' + title, vf, hid, hidA);
+      if (!hits.length) hits = App.catalog.search(title, vf, hid, hidA);
+      hits = hits.filter(function (s) {
+        return App.catalog.matchesQuery(title, s.title) ||
+          (artist && App.catalog.matchesQuery(artist, s.artist + ' ' + s.artistHebrew));
+      });
+      var html = '<div class="recognize-box"><div class="recognize-title">🎧 ' + esc(title) + '</div>' +
+        (artist ? '<div class="recognize-artist">' + esc(artist) + (res.album ? ' • ' + esc(res.album) : '') + '</div>' : '');
+      if (hits.length) {
+        App._lastList = hits;
+        html += '<button class="btn block" data-play="' + esc(hits[0].videoId) + '">▶ Play in Jewish Music</button>' +
+          '<div class="recognize-artist" style="margin-top:8px">' + esc(hits[0].title) + ' — ' + esc(hits[0].artist) + '</div>';
+      } else {
+        html += '<div class="recognize-artist" style="margin-top:8px">Not found in Jewish Music' +
+          (vf === 'hide-women' ? ' (women’s voices are hidden)' : '') + '.</div>';
+      }
+      html += '<button class="btn ghost block" data-action="recognize-search" data-q="' +
+        esc((artist + ' ' + title).trim()) + '">Search the catalog</button></div>';
+      finish(html);
+    }).catch(function (err) {
+      finish('<div class="recognize-box">' + esc(recognizeErrorText(err)) + '</div>');
+    });
+  }
+
+  /* ---------- Chromecast (web sender) ----------
+     Cast button on Now Playing. The Google Cast Web Sender SDK is
+     loaded lazily on first tap; the default media receiver plays a
+     direct audio stream URL. Our songs normally play from YouTube
+     (web iframe / native resolver), which exposes NO stream URL to
+     JS — so until a resolver hands one over (player.getStreamUrl:
+     song.streamUrl, or a bridge getStreamUrl/resolveStreamUrl),
+     tapping Cast says so plainly instead of opening a picker that
+     cannot play anything. In the Android APK WebView the button is
+     hidden unless the native side adds its own cast bridge
+     (JM.startCast). Play/pause/seek sync both ways while connected;
+     when a cast song finishes, the next queue song is cast. */
+  function castSvg(size) {
+    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M3 12a9 9 0 0 1 9 9"/><path d="M3 16a5 5 0 0 1 5 5"/><circle cx="3.5" cy="20.5" r="1" fill="currentColor" stroke="none"/></svg>';
+  }
+  function isAndroidApp() {
+    return !!(App.player && App.player.native && window.JM &&
+      typeof window.JM.getAssetText === 'function');
+  }
+  function castButtonHTML() {
+    if (isAndroidApp() && !(window.JM && (typeof window.JM.startCast === 'function' || typeof window.JM.getStreamUrl === 'function'))) return '';
+    var on = !!(App._cast && App._cast.connected);
+    return '<button data-action="cast" title="Chromecast" class="' + (on ? 'on' : '') + '">' +
+      '<span class="npi">' + castSvg(22) + '</span><span class="npl">Cast</span></button>';
+  }
+  function pipButtonHTML() {
+    if (!(window.JM && typeof window.JM.isPipSupported === 'function' && window.JM.isPipSupported())) return '';
+    if (!App.player || App.player.mode !== 'video') return '';
+    return '<button data-action="pip" title="Picture in picture"><span class="npi">⧉</span><span class="npl">PiP</span></button>';
+  }
+  function refreshCastButton() {
+    var b = document.querySelector('[data-action="cast"]');
+    if (b) b.classList.toggle('on', !!(App._cast && App._cast.connected));
+  }
+  function loadCastSdk() {
+    if (window.cast && window.cast.framework && window.chrome && window.chrome.cast) {
+      return Promise.resolve();
+    }
+    if (App._castSdkPromise) return App._castSdkPromise;
+    App._castSdkPromise = new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error('cast-sdk-timeout')); }, 12000);
+      window.__onGCastApiAvailable = function (available) {
+        clearTimeout(timer);
+        if (available) resolve();
+        else reject(new Error('cast-unavailable'));
+      };
+      var sc = document.createElement('script');
+      sc.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+      sc.onerror = function () { clearTimeout(timer); reject(new Error('cast-sdk-load')); };
+      document.head.appendChild(sc);
+    });
+    App._castSdkPromise.catch(function () { App._castSdkPromise = null; });
+    return App._castSdkPromise;
+  }
+  function castContentType(url, hinted) {
+    if (hinted) return hinted;
+    if (/\.mp3(\?|$)/i.test(url)) return 'audio/mpeg';
+    if (/\.ogg(\?|$)/i.test(url)) return 'audio/ogg';
+    if (/\.webm(\?|$)/i.test(url)) return 'audio/webm';
+    if (/\.wav(\?|$)/i.test(url)) return 'audio/wav';
+    return 'audio/mp4'; // .m4a/.mp4 and most resolved YouTube audio
+  }
+  function castLoadSong(song, startAt, autoplay) {
+    var cast = App._cast;
+    if (!cast || !cast.session || !song) return Promise.reject(new Error('no-cast-session'));
+    return App.player.getStreamUrl(song).then(function (stream) {
+      if (!stream || !stream.url) throw new Error('no-stream-url');
+      var mediaInfo = new chrome.cast.media.MediaInfo(stream.url, castContentType(stream.url, stream.contentType));
+      mediaInfo.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
+      mediaInfo.metadata.title = song.title || '';
+      mediaInfo.metadata.artist = song.artist || '';
+      mediaInfo.metadata.albumName = song.album || '';
+      if (song.thumb) mediaInfo.metadata.images = [new chrome.cast.Image(song.thumb)];
+      mediaInfo.duration = song.duration || undefined;
+      var request = new chrome.cast.media.LoadRequest(mediaInfo);
+      request.currentTime = Math.max(0, startAt || 0);
+      request.autoplay = autoplay !== false;
+      cast.songId = song.videoId;
+      cast.endedHandledFor = null;
+      return cast.session.loadMedia(request);
+    });
+  }
+  function initCastFramework() {
+    var cast = App._cast || (App._cast = { connected: false, session: null, songId: null });
+    if (cast.frameworkReady) return cast;
+    var ctx = window.cast.framework.CastContext.getInstance();
+    ctx.setOptions({
+      receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+      autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+    });
+    cast.remotePlayer = new window.cast.framework.RemotePlayer();
+    cast.controller = new window.cast.framework.RemotePlayerController(cast.remotePlayer);
+    var RP = window.cast.framework.RemotePlayerEventType;
+    cast.controller.addEventListener(RP.IS_CONNECTED_CHANGED, function () {
+      cast.connected = !!cast.remotePlayer.isConnected;
+      cast.session = ctx.getCurrentSession();
+      refreshCastButton();
+      if (!cast.connected) {
+        // Cast ended: hand playback back to the phone at the same spot.
+        var pos = cast.lastPosition || 0, wasPlaying = cast.lastPlaying;
+        cast.songId = null;
+        if (App.player && App.player.current && wasPlaying) {
+          App.player.seekTo(pos);
+          App.player.resume();
+        }
+        toast('Casting stopped');
+      }
+    });
+    cast.controller.addEventListener(RP.IS_PAUSED_CHANGED, function () {
+      if (!cast.connected || !App.player) return;
+      cast.lastPlaying = !cast.remotePlayer.isPaused;
+      App.player.playing = cast.lastPlaying;
+      updateProgressUI();
+    });
+    cast.controller.addEventListener(RP.CURRENT_TIME_CHANGED, function () {
+      if (!cast.connected || !App.player) return;
+      cast.lastPosition = cast.remotePlayer.currentTime || 0;
+      App.player.position = cast.lastPosition;
+      if (cast.remotePlayer.duration) App.player.duration = cast.remotePlayer.duration;
+      updateProgressUI();
+    });
+    cast.controller.addEventListener(RP.PLAYER_STATE_CHANGED, function () {
+      if (!cast.connected) return;
+      var st = cast.remotePlayer.playerState;
+      var idleReason = cast.remotePlayer.idleReason;
+      if (!idleReason && cast.session && cast.session.getMediaSession) {
+        var ms = cast.session.getMediaSession();
+        idleReason = ms && ms.idleReason;
+      }
+      if (st === 'IDLE' && idleReason === 'FINISHED' && cast.songId &&
+          cast.endedHandledFor !== cast.songId) {
+        cast.endedHandledFor = cast.songId;
+        // Next queue song goes to the TV; local playback stays paused.
+        var p = App.player;
+        if (p && p.queue && p.index + 1 < p.queue.length) {
+          p.index++;
+          p.current = p.queue[p.index];
+          p.position = 0;
+          p.duration = p.current.duration || 0;
+          if (App.route === 'nowplaying') App.renderNowPlaying(true);
+          App.updateMiniPlayer();
+          castLoadSong(p.current, 0, true).catch(function () {
+            toast('Next song could not be cast');
+          });
+        }
+      }
+    });
+    cast.frameworkReady = true;
+    return cast;
+  }
+  function startCast() {
+    var p = App.player;
+    if (!p || !p.current) { toast('Pick a song first, then cast it'); return; }
+    // Native cast bridge (future APK): hand it the song and stop here.
+    if (isAndroidApp() && window.JM && typeof window.JM.startCast === 'function') {
+      try { window.JM.startCast(p.current.videoId, p.current.title || '', p.current.artist || ''); }
+      catch (e) { toast('Casting did not start'); }
+      return;
+    }
+    if (App._cast && App._cast.connected) {
+      var name = '';
+      try { name = App._cast.session.getCastDevice().friendlyName || ''; } catch (e) {}
+      showSheet('<h3 style="margin-bottom:6px">Casting' + (name ? ' to ' + esc(name) : '') + '</h3>' +
+        '<p style="color:var(--muted);margin-bottom:12px">' + esc(p.current.title || '') + ' — ' + esc(p.current.artist || '') + '</p>' +
+        '<button class="setrow" data-action="cast-stop"><span class="mid"><span class="t">Stop casting</span></span></button>');
+      return;
+    }
+    var song = p.current, startAt = p.position || 0, wasPlaying = p.playing;
+    toast('Looking for Chromecast…');
+    p.getStreamUrl(song).then(function (stream) {
+      if (!stream || !stream.url) {
+        toast('This song plays from YouTube here, so it can’t be sent to Chromecast yet');
+        return null;
+      }
+      return loadCastSdk().then(function () {
+        var cast = initCastFramework();
+        var ctx = window.cast.framework.CastContext.getInstance();
+        return ctx.requestSession().then(function () {
+          cast.session = ctx.getCurrentSession();
+          cast.connected = !!cast.session;
+          cast.lastPlaying = wasPlaying;
+          cast.lastPosition = startAt;
+          refreshCastButton();
+          return castLoadSong(song, startAt, wasPlaying).then(function () {
+            p.pause(); // the TV plays it now, not the phone
+            p.playing = wasPlaying;
+            p.position = startAt;
+            updateProgressUI();
+            toast('Casting to TV');
+          });
+        });
+      });
+    }).catch(function (err) {
+      var msg = String((err && err.message) || err || '');
+      if (/cancel/i.test(msg)) return; // user closed the picker
+      if (/cast-unavailable|cast-sdk|no devices|session_error/i.test(msg)) {
+        toast('No Chromecast found — check the TV is on and on the same Wi-Fi');
+      } else if (/no-stream-url/.test(msg)) {
+        toast('This song plays from YouTube here, so it can’t be sent to Chromecast yet');
+      } else {
+        toast('Casting did not start');
+      }
+    });
+  }
+  // While casting, play/pause and seek go to the TV, not the phone.
+  function castTogglePlay() {
+    var cast = App._cast;
+    if (!cast || !cast.connected || !cast.controller) return false;
+    cast.controller.playOrPause();
+    return true;
+  }
+  function castSeek(sec) {
+    var cast = App._cast;
+    if (!cast || !cast.connected || !cast.controller) return false;
+    cast.remotePlayer.currentTime = Math.max(0, sec || 0);
+    cast.controller.seek();
+    cast.lastPosition = Math.max(0, sec || 0);
+    if (App.player) App.player.position = cast.lastPosition;
+    updateProgressUI();
+    return true;
+  }
+
   Screens.search = function () {
     // v1.22: type="text" (not "search") — the browser's own little blue clear
     // x on type="search" showed next to the app's ✕ button, so there were two.
@@ -2730,9 +3300,14 @@
     // Stream E: voice search mic — only when the browser supports
     // SpeechRecognition; never a dead button.
     var micBtn = (window.JMVoice && window.JMVoice.isSupported()) ? '<button class="micbtn" data-action="voice-search" aria-label="Voice search">🎤</button>' : '';
+    // Song recognition: not in the Settings-search context.
+    var recognizeBtn = from.route === 'settings' ? '' :
+      '<button class="btn ghost block recognize-btn" data-action="recognize-song">🎧 Recognize a song</button>' +
+      '<div id="recognize-result"></div>';
     return '<div class="searchbar">🔍<input id="search-input" type="text" placeholder="' + ph + '" autocomplete="off">' +
       micBtn +
       '<button class="clr" data-action="clear-search">✕</button></div>' +
+      recognizeBtn +
       '<div id="search-results">' + searchResultsHTML(App.searchQ) + '</div>';
   };
 
@@ -3327,6 +3902,7 @@
       '<button data-action="sleep-menu" title="Sleep timer"><span class="npi">' + sleepSvg(22) + '</span><span class="npl">Sleep</span>' + (st.get('sleepTimer') ? '<span class="npdot"></span>' : '') + '</button>' +
       '<button data-action="open-queue" title="Up next"><span class="npi">' + queueSvg(22) + '</span><span class="npl">Queue</span></button>' +
       '<button data-action="open-lyrics" title="Lyrics"><span class="npi">' + lyricsSvg(22) + '</span><span class="npl">Lyrics</span></button>' +
+      castButtonHTML() + pipButtonHTML() +
       '<button data-action="speed-menu" title="Playback speed"><span class="npi">' + speedSvg(22) + '</span><span class="npl">' + (st.get('playbackSpeed') || 1) + '×</span></button>' +
       // Stream D: thumbs up / down train the mixes — like boosts this
       // artist/genre in future mixes, dislike hides the song from them.
@@ -3410,7 +3986,8 @@
       var back = x < (r.width || 2) / 2;
       var pos = App.player.position || 0;
       var dur = App.player.duration || 0;
-      App.player.seekTo(Math.max(0, Math.min(dur || Infinity, pos + (back ? -10 : 10))));
+      var dtTarget = Math.max(0, Math.min(dur || Infinity, pos + (back ? -10 : 10)));
+      if (!castSeek(dtTarget)) App.player.seekTo(dtTarget);
       // YouTube Music style: flash a "10 seconds" indicator on the side
       // tapped, then fade it away — nothing stays on the artwork.
       var dt = document.getElementById('np-dtap');
@@ -3713,9 +4290,24 @@
       sel('videoQuality', ['auto', '1080p', '720p', '360p', '144p'], st.get('videoQuality') || 'auto'));
     ds += row('Offline-only mode', 'Show just downloaded songs when there is no signal', toggleHTML('offlineOnly', st.get('offlineOnly')));
     ds += row('Wi-Fi-only downloads', 'Downloads wait for Wi-Fi', toggleHTML('wifiOnlyDownloads', st.get('wifiOnlyDownloads')));
+    ds += row('Download quality', 'For songs downloaded for offline',
+      sel('downloadQuality', [
+        { value: 'low', label: 'Low — about 2 MB a song' },
+        { value: 'normal', label: 'Normal — about 5 MB a song' },
+        { value: 'high', label: 'High — about 10 MB a song' }
+      ], st.get('downloadQuality') || 'normal'));
     ds += row('Storage &amp; Cache', dlCount + ' download' + (dlCount === 1 ? '' : 's') + ' • ' + dlSize + ' • cache ' + cacheTxt,
       '<button class="btn-outline" data-action="clear-cache">Clear Cache</button>');
     h += grp('Streaming, Data & Storage', ds);
+
+    // --- Song Recognition (AudD): own token lifts the shared limit ---
+    var sr = row('Song recognition token',
+      'Optional — paste your own AudD token if Recognize a song hits its limit',
+      '<span style="display:flex;gap:6px;align-items:center">' +
+      '<input id="audd-token" class="txt" style="width:130px;padding:9px 10px;font-size:13px" ' +
+      'placeholder="AudD token" autocomplete="off" value="' + esc(st.get('auddToken') || '') + '">' +
+      '<button class="btn-outline" data-action="save-audd-token">Save</button></span>');
+    h += grp('Song Recognition', sr);
 
     // --- Headphones, Car & Screen (ours) ---
     var hc = '';
@@ -4133,6 +4725,7 @@
       App.singersQ = '';
       var si = $('#singers-input'); if (si) { si.value = ''; si.focus(); }
       var sr = $('#singers-results'); if (sr) sr.innerHTML = singersResultsHTML();
+      refreshSingersAZ();
       return;
     }
     // jm-v195: the three small Singers buttons (Sort / Select / List).
@@ -4777,11 +5370,15 @@
       if (k === 'crossfade') App.player._call('setCrossfade', [v]);
       if (k === 'videoQuality') App.player.setVideoQuality(v);
       if (k === 'audioQualityWifi' || k === 'audioQualityMobile') App.player._pushSettings();
+      if (k === 'downloadQuality' && window.JM && typeof window.JM.setDownloadQuality === 'function') {
+        try { window.JM.setDownloadQuality(v); } catch (e) {}
+      }
       App.player._pushSettings();
       var selLabel = { playbackSpeed: 'Playback Speed', crossfade: 'Crossfade',
         videoQuality: 'Video quality', audioQualityWifi: 'Audio quality (Wi-Fi)',
         audioQualityMobile: 'Audio quality (Mobile)',
-        headsetDoubleTap: 'Double-tap headset button', headsetTripleTap: 'Triple-tap headset button' }[k] || k;
+        headsetDoubleTap: 'Double-tap headset button', headsetTripleTap: 'Triple-tap headset button',
+        downloadQuality: 'Download quality' }[k] || k;
       var selVal = (k === 'playbackSpeed') ? (v + '×') : (k === 'crossfade' ? (v === 0 ? 'Off' : v + 's') : el.options[el.selectedIndex].textContent);
       toast(selLabel + ': ' + selVal);
       return;
@@ -4818,7 +5415,16 @@
       reader2.readAsText(el.files[0]);
       return;
     }
-    if (el.id === 'np-seek') { App.player.seekTo(parseFloat(el.value) || 0); return; }
+    if (el.id === 'np-seek') {
+      var seekSec = parseFloat(el.value) || 0;
+      if (!castSeek(seekSec)) App.player.seekTo(seekSec);
+      return;
+    }
+    if (el.id === 'audd-token') {
+      App.store.set('auddToken', el.value.trim());
+      toast(el.value.trim() ? 'Song recognition token saved' : 'Song recognition token cleared');
+      return;
+    }
   });
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'np-seek') {
@@ -5351,6 +5957,9 @@
           App.catalog.acapellaOnly = App.store.acapellaEffective();
           App.catalog.noAcapella = App.store.noAcapellaEffective();
         } catch (e) {}
+        // Fresh catalog = fresh folded search index, built in the
+        // background so Search never pays for it on a keystroke.
+        try { App.catalog.warmSearchIndex(); } catch (e) {}
         if (App.route === 'home') App.render();
       };
     }
@@ -5492,6 +6101,8 @@
       // the background now that Home is up, so it is ready by the time
       // the Lyrics screen or a lyrics search needs it.
       try { App.catalog.ensureLyrics(); } catch (e) {}
+      // Folded Hebrew/English search index in background chunks.
+      try { App.catalog.warmSearchIndex(); } catch (e) {}
       // jm-v165: genre overrides in the background too — apply his picks
       // and re-render so the genres settle.
       try { App.catalog.ensureGenreOverrides().then(function () { App.render(); }); } catch (e) {}
