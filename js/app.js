@@ -1970,9 +1970,11 @@
       // jm-v227: if we ALREADY know an update is available, install it
       // now instead of checking again — the old flow only ever said
       // "a new version is available" and never installed anything.
-      if (App._updateAvailable && App._updateVersion) {
-        if (App.installUpdate()) return;
-      }
+      // jm-v242: do NOT installUpdate() directly here — the native
+      // pending update is only set by a native checkForUpdate, and the
+      // banner path (fetch) never ran one, so install said "No update
+      // is ready". Always native-check first; the update event then
+      // installs because _updateRequested is set below.
       // jm-v227: remember the user asked for the update, so when the
       // check comes back saying one is available, it installs instead
       // of just toasting "a new version is available" again.
@@ -2078,7 +2080,7 @@
     var hasBridge = (App.player && App.player.native) || (window.JM && typeof window.JM.checkForUpdate === 'function');
     if (!hasBridge) return '';
     return '<div class="update-modal"><div class="update-card"><span class="ub-ic">⬆</span>' +
-      '<span class="ub-t">A new version' + (App._updateVersion ? ' (' + esc(App._updateVersion) + ')' : '') + ' is available</span>' +
+       '<span class="ub-t">Update available' + (App._updateVersion ? ' — v' + esc(App._updateVersion) : '') + '</span><span class="ub-s">Tap Update now. It downloads here, then Android asks you to tap Install.</span>' +
       '<button class="btn-gold" data-action="check-updates">Update now</button>' +
       '<button class="ub-x" data-action="dismiss-update" aria-label="Dismiss">✕</button></div></div>';
   }
@@ -2130,8 +2132,11 @@
     } catch (e) {}
     // version.json on the live site (GitHub Pages) — the same file the
     // in-app updater reads. Missing/unreachable = no banner, silently.
-    var origin = (location.protocol || '').indexOf('http') === 0 ? location.origin : 'https://jewish-music.github.io/jewish-music';
-    fetch(origin + '/version.json').then(function (r) {
+    // jm-v242: FIXED URL — location.origin dropped the /jewish-music
+    // path, so this fetched https://jewish-music.github.io/version.json
+    // (404) and the update banner NEVER showed. Always the full path,
+    // cache-busted so a stale copy can't hide a new version.
+    fetch('https://jewish-music.github.io/jewish-music/version.json?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('no version.json');
       return r.json();
     }).then(function (d) {
