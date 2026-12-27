@@ -164,7 +164,30 @@
     var t = document.createElement('div');
     t.className = 'toast'; t.textContent = msg;
     document.getElementById('app').appendChild(t);
-    setTimeout(function () { t.remove(); }, 2600);
+    setTimeout(function () { t.remove(); }, 3200);
+  }
+  // jm-v243 mic permission: in the app, ask Android properly first
+  // (system prompt) instead of letting voice fail as "blocked".
+  function ensureMic(cb) {
+    if (window.JM && window.JM.requestMicPermission) {
+      var name = '__jmMicCb' + Date.now();
+      window[name] = function (granted) { delete window[name]; cb(!!granted); };
+      try { window.JM.requestMicPermission(name); return; }
+      catch (e) { delete window[name]; }
+    }
+    cb(true); // web: browser prompts itself
+  }
+  function showMicBlocked(what) {
+    var old = document.getElementById('mic-blocked');
+    if (old) old.remove();
+    var d = document.createElement('div');
+    d.id = 'mic-blocked'; d.className = 'mic-blocked';
+    d.innerHTML = '<div class="mic-blocked-box"><h3>Microphone is blocked</h3>' +
+      '<p>Jewish Music needs the microphone for ' + esc(what) +
+      '. Tap Open Settings, then Permissions, then Microphone, and choose Allow.</p>' +
+      '<div class="row"><button class="btn ghost" data-action="mic-dismiss">Not now</button>' +
+      '<button class="btn" data-action="mic-open-settings">Open Settings</button></div></div>';
+    document.getElementById('app').appendChild(d);
   }
   // Surface a failed local save / unreadable store (store.js dispatches
   // these events; the store cannot toast itself — different scope).
@@ -878,9 +901,12 @@
           App.searchQ = inp.value;
           var res = $('#search-results');
           if (res) res.innerHTML = searchResultsHTML(App.searchQ);
-          // Save the search once the user stops typing (800ms).
-          if (App._recentSaveTimer) clearTimeout(App._recentSaveTimer);
-          App._recentSaveTimer = setTimeout(function () { saveRecentSearch(App.searchQ); }, 800);
+          // jm-v243: do NOT save while typing — that filled Recent
+          // searches with every prefix (Sh, Shm, Shmu...). A search is
+          // saved only on Enter or when a result is tapped.
+        });
+        inp.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') { saveRecentSearch(App.searchQ); inp.blur(); }
         });
         if (App.searchQ) inp.focus();
       }
@@ -1827,8 +1853,24 @@
     // Stream E: voice search — say a song or singer, it fills the search
     // box and runs the search. Mic button is only rendered when the
     // browser supports SpeechRecognition, so this never runs unsupported.
+    if (action === 'mic-dismiss') {
+      var mb = document.getElementById('mic-blocked'); if (mb) mb.remove(); return;
+    }
+    if (action === 'mic-open-settings') {
+      var mb2 = document.getElementById('mic-blocked'); if (mb2) mb2.remove();
+      if (window.JM && window.JM.openAppSettings) window.JM.openAppSettings();
+      else toast('Allow the microphone in your browser settings');
+      return;
+    }
     if (action === 'voice-search') {
       if (!window.JMVoice || !window.JMVoice.isSupported()) { toast('Voice search is not supported in this browser'); return; }
+      ensureMic(function (granted) {
+        if (!granted) { showMicBlocked('voice search'); return; }
+        startVoiceSearch();
+      });
+      return;
+    }
+    function startVoiceSearch() {
       var micBtn = document.querySelector('[data-action="voice-search"]');
       if (micBtn) micBtn.classList.add('listening');
       toast('Listening… say a song or singer');
@@ -1841,7 +1883,7 @@
           if (res) res.innerHTML = searchResultsHTML(text);
         },
         onerror: function (err) {
-          if (err === 'not-allowed' || err === 'service-not-allowed') toast('Microphone is blocked — allow it to use voice search');
+          if (err === 'not-allowed' || err === 'service-not-allowed') showMicBlocked('voice search');
           else if (err === 'no-speech') toast('Did not hear anything — try again');
           else if (err === 'network') toast('Voice search needs an internet connection');
           else toast('Voice search did not work — type instead');
@@ -1854,6 +1896,13 @@
     // "previous", "play <song or singer>".
     if (action === 'voice-command') {
       if (!window.JMVoice || !window.JMVoice.isSupported()) { toast('Voice control is not supported in this browser'); return; }
+      ensureMic(function (granted) {
+        if (!granted) { showMicBlocked('voice control'); return; }
+        startVoiceCommand();
+      });
+      return;
+    }
+    function startVoiceCommand() {
       hideSheet(); // the More sheet sits over the screen — close it first
       toast('Listening… say "play", "pause", "next" or "play <song>"');
       window.JMVoice.listen({
@@ -1878,7 +1927,7 @@
           }
         },
         onerror: function (err) {
-          if (err === 'not-allowed' || err === 'service-not-allowed') toast('Microphone is blocked — allow it to use voice control');
+          if (err === 'not-allowed' || err === 'service-not-allowed') showMicBlocked('voice control');
           else if (err === 'no-speech') toast('Did not hear anything — try again');
           else if (err === 'network') toast('Voice control needs an internet connection');
           else toast('Voice control did not work');
@@ -2795,19 +2844,37 @@
       return '<button class="setrow" data-action="goto-setting" data-key="' + esc(e.key || '') + '" data-label="' + esc(e.label) + '" data-nav2="' + esc(e.nav || '') + '" data-act="' + esc(e.act || '') + '"><span class="mid"><span class="t">' + esc(e.label) + '</span><span class="s">' + esc(e.group) + (e.sub ? ' • ' + esc(e.sub) : '') + '</span></span><span class="chev">' + chevSvg() + '</span></button>';
     }).join('') + '</div>';
   }
-  // Recent searches: saved when the user stops typing (debounced), shown
-  // when the search box is empty so a past search is one tap away.
+  // Recent searches: saved only on Enter or a tapped result (jm-v243),
+  // shown when the search box is empty. Prefix leftovers from the old
+  // save-while-typing (Sh, Shm, Shmu next to Shmuli) are cleaned out:
+  // an entry that is just the start of a longer entry is dropped.
+  function cleanRecentSearches(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (q) {
+      q = (q || '').trim();
+      if (q.length < 2 || seen[q.toLowerCase()]) return;
+      seen[q.toLowerCase()] = true; out.push(q);
+    });
+    return out.filter(function (q) {
+      var low = q.toLowerCase();
+      return !out.some(function (o) {
+        return o !== q && o.toLowerCase().indexOf(low) === 0;
+      });
+    }).slice(0, 8);
+  }
   function saveRecentSearch(q) {
     q = (q || '').trim();
     if (q.length < 2) return;
-    var list = (App.store.get('recentSearches') || []).slice();
+    var list = cleanRecentSearches(App.store.get('recentSearches') || []);
     var low = q.toLowerCase();
-    list = list.filter(function (x) { return (x || '').toLowerCase() !== low; });
+    list = list.filter(function (x) { return x.toLowerCase() !== low; });
     list.unshift(q);
-    App.store.set('recentSearches', list.slice(0, 8));
+    App.store.set('recentSearches', cleanRecentSearches(list));
   }
   function recentSearchesHTML() {
-    var list = App.store.get('recentSearches') || [];
+    var raw = App.store.get('recentSearches') || [];
+    var list = cleanRecentSearches(raw);
+    if (list.length !== raw.length) App.store.set('recentSearches', list);
     if (!list.length) return '';
     return '<div class="group"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Recent searches</h3>' +
       '<button class="btn-outline" data-action="clear-recent-searches" style="padding:5px 10px;font-size:11.5px">Clear</button></div>' +
@@ -3089,7 +3156,11 @@
         esc((artist + ' ' + title).trim()) + '">Search the catalog</button></div>';
       finish(html);
     }).catch(function (err) {
-      finish('<div class="recognize-box">' + esc(recognizeErrorText(err)) + '</div>');
+      var rmsg = recognizeErrorText(err);
+      finish('<div class="recognize-box">' + esc(rmsg) +
+        (rmsg.indexOf('Microphone is blocked') === 0
+          ? '<button class="btn block" style="margin-top:10px" data-action="mic-open-settings">Open Settings</button>' : '') +
+        '</div>');
     });
   }
 
@@ -4718,6 +4789,12 @@
   /* ---------- extra actions (second delegation layer) ---------- */
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-action]');
+    // jm-v243: tapping a search result is what saves the search.
+    var sres = document.getElementById('search-results');
+    if (sres && sres.contains(e.target) && (App.searchQ || '').trim().length >= 2 &&
+        !(t && /^(show-more-search|recent-search|clear-recent-searches|clear-search)$/.test(t.dataset.action || ''))) {
+      saveRecentSearch(App.searchQ);
+    }
     if (!t) return;
     var a = t.dataset.action, d = t.dataset;
     // Tapping the username pill when already signed in must NOT open
@@ -4728,7 +4805,7 @@
       // Re-run a recent search: fill the box and show its results.
       var rq = (d.q || '').trim();
       if (!rq) return;
-      App.searchQ = rq;
+      App.searchQ = rq; saveRecentSearch(rq);
       var ri = $('#search-input'); if (ri) { ri.value = rq; ri.focus(); }
       var rr = $('#search-results'); if (rr) rr.innerHTML = searchResultsHTML(rq);
       return;
@@ -5676,7 +5753,7 @@
         if (!q || rSeen[q]) return;
         rSeen[q] = true; rMerged.push(q);
       });
-      st.set('recentSearches', rMerged.slice(0, 8));
+      st.set('recentSearches', cleanRecentSearches(rMerged));
     }
     // Scalars: adopt the server value when present. The PIN is the
     // exception — only adopt it when this device has none, so a server
