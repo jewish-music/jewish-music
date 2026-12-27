@@ -207,6 +207,197 @@
     return 'Chasidish';
   }
 
+  /* ---------- Hebrew/English transliteration-tolerant search ----------
+     Every token (query or haystack) is folded to two forms:
+       norm — transliterated/folded spelling with vowels kept
+              (חיים -> "him", Chaim -> "haim", Shwekey -> "sbekei")
+       skel — consonant skeleton, vowels and weak letters (ו י ה א ע,
+              Latin vowels/y/h) dropped, so the two spellings above
+              both become "Hm" / "sbk" and match each other.
+     Ambiguous letters are merged into one symbol: ח/כ/ch/kh -> H,
+     ש/sh/ס -> s, צ/tz/ts -> C, ט/ת/th -> t, ב/v/w -> b, פ/p/ph -> f,
+     ק/q/ck/c/k -> k, ג -> g, ד -> d, ז -> z, ל -> l, מ -> m, נ -> n,
+     ר -> r, ה/h -> h (weak), ו -> W (weak, b or a vowel), י -> Y
+     (weak, y or i), א/ע -> A (silent-ish). Nikud is stripped and
+     final letters (ך ם ן ף ץ) become their regular forms first.
+     A few skeleton variants are kept per token (weak ו kept as b,
+     weak h dropped) and the query side generates a few more
+     (k<->H, h->H, b dropped) so e.g. Cohen finds כהן and David
+     finds דוד. Matching tiers: exact raw phrase > norm equal >
+     norm prefix > skeleton equal > norm substring > skeleton
+     prefix > edit-distance-1 fuzzy (norm len>=5, skeleton len>=4).
+     Multi-token queries are AND: every token must match somewhere
+     in the song (title/artist/album/search text). */
+  var HEB_FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+  var HEB_SYMBOL = {
+    'א': 'A', 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ה': 'h', 'ו': 'W', 'ז': 'z',
+    'ח': 'H', 'ט': 't', 'י': 'Y', 'כ': 'H', 'ל': 'l', 'מ': 'm', 'נ': 'n',
+    'ס': 's', 'ע': 'A', 'פ': 'f', 'צ': 'C', 'ק': 'k', 'ר': 'r', 'ש': 's', 'ת': 't'
+  };
+  function stripSearchMarks(s) {
+    s = String(s == null ? '' : s).toLowerCase();
+    if (!/[^\x00-\x7f]/.test(s)) return s; // plain ASCII fast path
+    // Nikud / cantillation marks, then Latin accents (é -> e).
+    if (/[\u0591-\u05c7\u05da\u05dd\u05df\u05e3\u05e5]/.test(s)) {
+      s = s.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4-\u05c7]/g, '');
+      s = s.replace(/[ךםןףץ]/g, function (c) { return HEB_FINAL[c]; });
+    }
+    if (s.normalize && /[\u00c0-\u024f]/.test(s)) {
+      s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+    return s;
+  }
+  function searchTokens(text) {
+    return stripSearchMarks(text).split(/[^a-z0-9\u05d0-\u05ea]+/).filter(Boolean);
+  }
+  // One raw token -> symbol string (see table above).
+  function tokenSymbols(tok) {
+    var out = '', i = 0;
+    while (i < tok.length) {
+      var c = tok.charAt(i);
+      if (HEB_SYMBOL[c]) { out += HEB_SYMBOL[c]; i++; continue; }
+      var three = tok.substr(i, 3), two = tok.substr(i, 2);
+      if (three === 'sch' || three === 'tsh') { out += three === 'sch' ? 's' : 'C'; i += 3; continue; }
+      if (two === 'sh') { out += 's'; i += 2; continue; }
+      if (two === 'ch' || two === 'kh') { out += 'H'; i += 2; continue; }
+      if (two === 'tz' || two === 'ts') { out += 'C'; i += 2; continue; }
+      if (two === 'ph') { out += 'f'; i += 2; continue; }
+      if (two === 'th') { out += 't'; i += 2; continue; }
+      if (two === 'ck') { out += 'k'; i += 2; continue; }
+      if (two === 'qu') { out += 'k'; i += 2; continue; }
+      if (c === 'y') {
+        // y is a consonant at the start or before a vowel (Yaakov,
+        // Eliyahu), a vowel elsewhere (Shwekey, Mordechai's -ai).
+        var nxt = tok.charAt(i + 1);
+        out += (i === 0 || (nxt && 'aeiou'.indexOf(nxt) !== -1)) ? 'Y' : 'i';
+      } else if (c === 'v' || c === 'w') out += 'b';
+      else if (c === 'p') out += 'f';
+      else if (c === 'c' || c === 'q') out += 'k';
+      else if (c === 'j') out += 'Y';
+      else if (c === 'x') out += 'ks';
+      else out += c; // vowels, h, and plain consonants pass through
+      i++;
+    }
+    return out;
+  }
+  function collapseRepeats(s) {
+    var out = '';
+    for (var i = 0; i < s.length; i++) if (s.charAt(i) !== out.charAt(out.length - 1)) out += s.charAt(i);
+    return out;
+  }
+  function normFromSymbols(sym) {
+    var out = '';
+    for (var i = 0; i < sym.length; i++) {
+      var c = sym.charAt(i);
+      if (c === 'H') out += 'h';
+      else if (c === 'C') out += 'ts';
+      else if (c === 'W') out += 'b';
+      else if (c === 'Y') out += i === 0 ? 'y' : 'i';
+      else if (c === 'A') out += 'a';
+      else out += c;
+    }
+    return collapseRepeats(out);
+  }
+  function skelFromSymbols(sym, keepW, dropH) {
+    var out = '';
+    for (var i = 0; i < sym.length; i++) {
+      var c = sym.charAt(i);
+      if ('aeiouA'.indexOf(c) !== -1) continue;              // vowels + א/ע
+      if (c === 'Y') {                                       // י / y
+        var nxt = sym.charAt(i + 1);
+        if (i === 0 || (nxt && 'aeiouhWA'.indexOf(nxt) !== -1)) out += 'y';
+        continue;
+      }
+      if (c === 'W') { if (keepW || i === 0) out += 'b'; continue; } // ו
+      if (c === 'h') { if (!dropH && i !== sym.length - 1) out += 'h'; continue; } // ה / h
+      out += c;
+    }
+    return collapseRepeats(out);
+  }
+  var _tokenFormCache = {};
+  function tokenForm(tok) {
+    // Tokens from searchTokens are already stripped; this only catches
+    // a raw token handed in directly (final letters, nikud, accents).
+    if (/[\u0591-\u05c7\u05da\u05dd\u05df\u05e3\u05e5\u00c0-\u024f]/.test(tok)) tok = stripSearchMarks(tok);
+    else tok = tok.toLowerCase();
+    var hit = _tokenFormCache[tok];
+    if (hit) return hit;
+    var sym = tokenSymbols(tok);
+    var norm = normFromSymbols(sym);
+    var skels = [], seen = {};
+    [[false, false, 0], [false, true, 2], [true, false, 2], [true, true, 4]].forEach(function (v) {
+      var s = skelFromSymbols(sym, v[0], v[1]) || norm;
+      if (s && !seen[s]) { seen[s] = 1; skels.push({ s: s, pen: v[2] }); }
+    });
+    var form = { raw: tok, norm: norm, skel: skels[0].s, skels: skels };
+    _tokenFormCache[tok] = form;
+    return form;
+  }
+  // Extra skeleton variants only the QUERY side needs (the haystack
+  // index stays small): k<->H (Cohen/כהן, Klein/קליין), h->H
+  // (Haim/חיים), b dropped (David/דוד), C<->s (צ heard as s).
+  function querySkels(form) {
+    var out = [], seen = {};
+    function add(s, pen) {
+      if (s && s.length >= 2 && !seen[s]) { seen[s] = 1; out.push({ s: s, pen: pen }); }
+    }
+    form.skels.forEach(function (v) {
+      add(v.s, v.pen);
+      add(v.s.replace(/k/g, 'H'), v.pen + 3);
+      add(v.s.replace(/H/g, 'k'), v.pen + 3);
+      add(v.s.replace(/h/g, 'H'), v.pen + 3);
+      add(v.s.replace(/C/g, 's'), v.pen + 4);
+      if (v.s.length > 2) add(collapseRepeats(v.s.replace(/b/g, '')), v.pen + 4);
+    });
+    return out;
+  }
+  // Edit distance exactly 1 (insert / delete / substitute), linear.
+  function edit1(a, b) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1 || a === b) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < la && j < lb) {
+      if (a.charAt(i) === b.charAt(j)) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    if (i < la || j < lb) edits++;
+    return edits === 1;
+  }
+  // Score one query token against one haystack token form (0 = no match).
+  function tokenMatchScore(qt, form) {
+    if (!qt.norm || !form.norm) return 0;
+    if (qt.norm === form.norm) return 100;
+    if (qt.raw.length >= 2 && form.norm.indexOf(qt.norm) === 0) return 70;
+    var best = 0;
+    if (qt.raw.length >= 3) {
+      var qs = querySkels(qt);
+      for (var i = 0; i < qs.length; i++) {
+        for (var j = 0; j < form.skels.length; j++) {
+          if (qs[i].s === form.skels[j].s) best = Math.max(best, 60 - qs[i].pen - form.skels[j].pen);
+        }
+      }
+      if (form.norm.indexOf(qt.norm) !== -1) best = Math.max(best, 45);
+      if (qt.skel.length >= 2 && form.skel.length > qt.skel.length &&
+          form.skel.indexOf(qt.skel) === 0) best = Math.max(best, 40);
+    }
+    if (qt.norm.length >= 5 && edit1(qt.norm, form.norm)) best = Math.max(best, 35);
+    if (qt.skel.length >= 4 && edit1(qt.skel, form.skel)) best = Math.max(best, 25);
+    return best;
+  }
+  // Query tokens, with 1-letter / "ft." filler dropped when other
+  // tokens remain (so "Shwekey ft. ..." style queries still AND-match).
+  function queryTokenForms(q) {
+    var toks = searchTokens(q);
+    if (toks.length > 1) {
+      var kept = toks.filter(function (t) {
+        return t.length > 1 && t !== 'ft' && t !== 'feat' && t !== 'featuring';
+      });
+      if (kept.length) toks = kept;
+    }
+    return toks.map(tokenForm);
+  }
+
   function Catalog() {
     this.artists = [];       // all artists (men + women), sorted by name
     this.byId = {};
@@ -273,6 +464,9 @@
     });
     this._visKey = null; this._visCache = null;
     this._vidsKey = null; this._vidsCache = null;
+    this._searchIdx = null; // folded search index rebuilds lazily
+    this._searchIdxPartial = null;
+    this._warmingSearchIdx = false;
     this._buildAlbums();
     this.loaded = true;
     return this;
@@ -341,6 +535,9 @@
       Object.keys(self.lyrics).forEach(function (k) { fresh[k] = self.lyrics[k]; });
       self.lyrics = fresh;
       self.lyricsLoaded = true;
+      // Folded lyrics-search sets build in background chunks, so a
+      // lyrics search never pays for all 3,678 songs at once.
+      try { self._warmLyricsFolded(); } catch (e) {}
       return self.lyrics;
     }).catch(function () {
       self.lyricsLoaded = true;
@@ -536,26 +733,248 @@
     list.sort(function (a, b) { return (b.year - a.year) || (a.artist + a.title).localeCompare(b.artist + b.title); });
     return list.slice(0, n || 30);
   };
-  Catalog.prototype.search = function (q, voiceFilter, hiddenIds, hiddenSingers) {
-    q = (q || '').trim().toLowerCase();
-    if (!q) return [];
-    var out = [];
+  // Folded inverted index over all songs. Built lazily: warmSearchIndex
+  // builds it in small background chunks after the catalog loads, and a
+  // search that arrives before it is done finishes it synchronously.
+  // norm/skel token -> postings [[songIndex, fieldWeight], ...] (flat
+  // pairs); field weights make a title match outrank an artist match,
+  // which outranks album/search text.
+  Catalog.prototype._indexSomeSongs = function (limit) {
+    var st = this._searchIdxPartial;
+    if (!st) {
+      st = this._searchIdxPartial = {
+        next: 0, norm: {}, skel: {}, rawTitle: [], rawArtist: [], rawOther: []
+      };
+    }
+    var end = Math.min(this.songs.length, st.next + limit);
+    for (var idx = st.next; idx < end; idx++) {
+      var s = this.songs[idx];
+      st.rawTitle.push((s.title || '').toLowerCase());
+      st.rawArtist.push(((s.artist || '') + ' ' + (s.artistHebrew || '')).toLowerCase());
+      st.rawOther.push(((s.album || '') + ' ' + (s.search || '')).toLowerCase());
+      // Raw token -> best field weight first (the search field repeats
+      // the title/artist, so this dedupes most of the work).
+      var rawBest = {};
+      var fields = [[s.title, 8], [s.artist + ' ' + s.artistHebrew, 6], [s.album, 3], [s.search, 1]];
+      for (var f = 0; f < fields.length; f++) {
+        var toks = searchTokens(fields[f][0]);
+        for (var t = 0; t < toks.length; t++) {
+          if ((rawBest[toks[t]] || 0) < fields[f][1]) rawBest[toks[t]] = fields[f][1];
+        }
+      }
+      // Postings are pushed per unique raw token; two raw tokens that
+      // fold to the same form (chaim + חיים in one song) may post the
+      // song twice — candidate scoring takes the max, so that is fine
+      // and much cheaper than deduping folded forms per song.
+      var rawKeys = Object.keys(rawBest);
+      for (var r = 0; r < rawKeys.length; r++) {
+        var form = tokenForm(rawKeys[r]), w = rawBest[rawKeys[r]];
+        if (form.norm) {
+          var na = st.norm[form.norm] || (st.norm[form.norm] = []);
+          na.push(idx, w);
+        }
+        for (var v = 0; v < form.skels.length; v++) {
+          var sk = form.skels[v];
+          if (sk.s.length < 2) continue;
+          var sa = st.skel[sk.s] || (st.skel[sk.s] = []);
+          sa.push(idx, w - sk.pen * 0.1);
+        }
+      }
+    }
+    st.next = end;
+    if (end >= this.songs.length) {
+      this._searchIdx = {
+        norm: st.norm, skel: st.skel,
+        normKeys: Object.keys(st.norm), skelKeys: Object.keys(st.skel),
+        rawTitle: st.rawTitle, rawArtist: st.rawArtist, rawOther: st.rawOther
+      };
+      this._searchIdxPartial = null;
+    }
+    return !!this._searchIdx;
+  };
+  Catalog.prototype._buildSearchIndex = function () {
+    if (!this._searchIdx) this._indexSomeSongs(this.songs.length);
+    return this._searchIdx;
+  };
+  // Build the search index in the background so the first keystroke in
+  // Search does not pay for it. Safe to call repeatedly.
+  Catalog.prototype.warmSearchIndex = function () {
+    if (this._searchIdx || this._warmingSearchIdx || !this.songs.length) return;
+    this._warmingSearchIdx = true;
     var self = this;
-    this.songs.forEach(function (s) {
+    (function step() {
+      if (self._indexSomeSongs(1500)) { self._warmingSearchIdx = false; return; }
+      setTimeout(step, 0);
+    })();
+  };
+  // Candidates for ONE query token: Map songIndex -> best score.
+  Catalog.prototype._tokenCandidates = function (idx, qt) {
+    var cand = new Map();
+    function addPostings(postings, base) {
+      if (!postings) return;
+      for (var i = 0; i < postings.length; i += 2) {
+        var score = base + postings[i + 1];
+        if ((cand.get(postings[i]) || 0) < score) cand.set(postings[i], score);
+      }
+    }
+    addPostings(idx.norm[qt.norm], 100);
+    if (qt.raw.length >= 3) {
+      querySkels(qt).forEach(function (v) { addPostings(idx.skel[v.s], 60 - v.pen); });
+    }
+    // Vocabulary scans (folded vocab is ~20k keys — cheap per keystroke):
+    // norm prefix/substring, edit-1 fuzzy on norm (len>=5).
+    if (qt.raw.length >= 2) {
+      var keys = idx.normKeys;
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k === qt.norm) continue;
+        if (k.indexOf(qt.norm) === 0) addPostings(idx.norm[k], 70);
+        else if (qt.raw.length >= 3 && k.indexOf(qt.norm) !== -1) addPostings(idx.norm[k], 45);
+        else if (qt.norm.length >= 5 && Math.abs(k.length - qt.norm.length) <= 1 && edit1(qt.norm, k)) {
+          addPostings(idx.norm[k], 35);
+        }
+      }
+    }
+    // Skeleton prefix (still typing) + skeleton fuzzy (consonant typo).
+    if (qt.raw.length >= 3 && qt.skel.length >= 2) {
+      var skeys = idx.skelKeys;
+      for (var j = 0; j < skeys.length; j++) {
+        var sk = skeys[j];
+        if (sk.length > qt.skel.length && sk.indexOf(qt.skel) === 0) addPostings(idx.skel[sk], 40);
+        else if (qt.skel.length >= 4 && Math.abs(sk.length - qt.skel.length) <= 1 && edit1(qt.skel, sk)) {
+          addPostings(idx.skel[sk], 25);
+        }
+      }
+    }
+    return cand;
+  };
+  // Hebrew/English transliteration-tolerant search (see folding notes
+  // above): "chaim" finds חיים and "חיים" finds Chaim, "shweki" finds
+  // Shwekey. Exact raw phrase matches rank first, then title, then
+  // artist. Multi-token = AND across title/artist/album/search text.
+  Catalog.prototype.search = function (q, voiceFilter, hiddenIds, hiddenSingers) {
+    var rawQ = (q || '').trim().toLowerCase();
+    if (!rawQ) return [];
+    var qts = queryTokenForms(rawQ);
+    if (!qts.length) return [];
+    var idx = this._searchIdx || this._buildSearchIndex();
+    var perToken = qts.map(function (qt) { return this._tokenCandidates(idx, qt); }, this);
+    // Intersect starting from the smallest candidate set.
+    perToken.sort(function (a, b) { return a.size - b.size; });
+    var scored = [];
+    var self = this;
+    perToken[0].forEach(function (score, songIdx) {
+      var total = score;
+      for (var i = 1; i < perToken.length; i++) {
+        var s2 = perToken[i].get(songIdx);
+        if (!s2) return;
+        total += s2;
+      }
+      var s = self.songs[songIdx];
       if (voiceFilter === 'hide-women' && hasWomensVoice(s.sex)) return;
       if (hiddenIds && hiddenIds[s.videoId]) return;
       if (isHiddenSinger(s.artist, hiddenSingers)) return;
       if (!self._passesAcapella(s)) return;
-      var hay = (s.title + ' ' + s.search + ' ' + s.artist + ' ' + s.artistHebrew + ' ' + s.album).toLowerCase();
-      if (hay.indexOf(q) !== -1) out.push(s);
+      // Exact phrase first: title, then artist, then album/search text.
+      if (idx.rawTitle[songIdx].indexOf(rawQ) === 0) total += 1000;
+      else if (idx.rawTitle[songIdx].indexOf(rawQ) !== -1) total += 900;
+      else if (idx.rawArtist[songIdx].indexOf(rawQ) !== -1) total += 800;
+      else if (idx.rawOther[songIdx].indexOf(rawQ) !== -1) total += 700;
+      scored.push({ s: s, score: total, ord: songIdx });
     });
-    // Title matches first, then artist, then album.
-    out.sort(function (a, b) {
-      var as = a.title.toLowerCase().indexOf(q) === 0 ? 0 : (a.title.toLowerCase().indexOf(q) !== -1 ? 1 : 2);
-      var bs = b.title.toLowerCase().indexOf(q) === 0 ? 0 : (b.title.toLowerCase().indexOf(q) !== -1 ? 1 : 2);
-      return as - bs;
+    scored.sort(function (a, b) { return (b.score - a.score) || (a.ord - b.ord); });
+    return scored.slice(0, 100).map(function (x) { return x.s; });
+  };
+  // Same folding for a plain text haystack (albums, in-list search):
+  // true when every query token matches some token of the text.
+  Catalog.prototype.matchesQuery = function (q, text) {
+    var qts = queryTokenForms(q || '');
+    if (!qts.length) return false;
+    var forms = searchTokens(text).map(tokenForm);
+    return qts.every(function (qt) {
+      return forms.some(function (f) { return tokenMatchScore(qt, f) > 0; });
     });
-    return out.slice(0, 100);
+  };
+  // Ranked artist filter with the same folding (Singers page + the
+  // Singers section of Search): "chaim" lists חיים singers, "חיים"
+  // lists Chaim/Haim, a misspelling still finds the singer. Exact
+  // name matches first; ties keep the incoming (alphabetical) order.
+  Catalog.prototype.matchArtists = function (artists, q) {
+    var rawQ = (q || '').trim().toLowerCase();
+    if (!rawQ) return artists.slice();
+    var qts = queryTokenForms(rawQ);
+    if (!qts.length) return [];
+    var scored = [];
+    artists.forEach(function (a, ord) {
+      var forms = searchTokens((a.n || '') + ' ' + (a.h || '')).map(tokenForm);
+      var total = 0;
+      for (var i = 0; i < qts.length; i++) {
+        var best = 0;
+        forms.forEach(function (f) { best = Math.max(best, tokenMatchScore(qts[i], f)); });
+        if (!best) return;
+        total += best;
+      }
+      var nameLow = ((a.n || '') + ' ' + (a.h || '')).toLowerCase();
+      if (nameLow.indexOf(rawQ) === 0) total += 1000;
+      else if (nameLow.indexOf(rawQ) !== -1) total += 900;
+      scored.push({ a: a, score: total, ord: ord });
+    });
+    scored.sort(function (x, y) { return (y.score - x.score) || (x.ord - y.ord); });
+    return scored.map(function (x) { return x.a; });
+  };
+  // Lower-cased lyrics cache (exact search), rebuilt when the lyrics
+  // map changes size. The folded norm/skeleton token sets are added
+  // per entry by _warmLyricsFolded in background chunks.
+  Catalog.prototype._ensureLyricsLow = function (keys) {
+    keys = keys || Object.keys(this.lyrics || {});
+    if (this._lyricsLow && this._lyricsLowCount === keys.length) return;
+    var self = this;
+    this._lyricsLow = {};
+    this._lyricsFoldedReady = false;
+    this._lyricsFoldedNext = 0;
+    keys.forEach(function (vid) {
+      var entry = self.lyrics[vid], text = '';
+      if (typeof entry === 'string') text = entry;
+      else if (entry && Array.isArray(entry.t)) {
+        text = entry.t.map(function (pair) { return String(pair[1] == null ? '' : pair[1]); }).join('\n');
+      }
+      if (text) self._lyricsLow[vid] = { low: text.toLowerCase(), text: text, norms: null, skels: null };
+    });
+    this._lyricsLowCount = keys.length;
+    this._lyricsKeys = keys;
+  };
+  Catalog.prototype._warmLyricsFolded = function () {
+    if (this._lyricsFoldedReady || this._warmingLyrics) return;
+    this._ensureLyricsLow();
+    this._warmingLyrics = true;
+    var self = this;
+    (function step() {
+      var keys = self._lyricsKeys || [];
+      var end = Math.min(keys.length, (self._lyricsFoldedNext || 0) + 250);
+      for (var i = self._lyricsFoldedNext || 0; i < end; i++) {
+        var cached = self._lyricsLow[keys[i]];
+        if (!cached || cached.norms) continue;
+        var norms = {}, skels = {}, seenTok = {};
+        var toks = searchTokens(cached.text);
+        for (var t = 0; t < toks.length; t++) {
+          if (seenTok[toks[t]]) continue;
+          seenTok[toks[t]] = 1;
+          var form = tokenForm(toks[t]);
+          if (form.norm) norms[form.norm] = 1;
+          for (var v = 0; v < form.skels.length; v++) {
+            if (form.skels[v].s.length >= 2) skels[form.skels[v].s] = 1;
+          }
+        }
+        cached.norms = norms; cached.skels = skels;
+      }
+      self._lyricsFoldedNext = end;
+      if (end >= keys.length) {
+        self._lyricsFoldedReady = true;
+        self._warmingLyrics = false;
+        return;
+      }
+      setTimeout(step, 0);
+    })();
   };
   // Stream E — search lyrics: songs whose bundled lyrics contain the
   // typed line. catalog.lyrics is videoId -> plain text, or a timed
@@ -564,44 +983,92 @@
   // Same filters as song search: women's-voices filter, hidden songs /
   // singers, and Acapella Only (STRICT per-song title match). Returns
   // [{song, line}] with the matching lyric line for the snippet, max 10.
-  // The lower-cased lyrics are cached (3,678 entries) and rebuilt when
-  // the lyrics map changes size (admin edits merged in later).
+  // Exact lines rank first; then folded matches, so a Latin query can
+  // find a Hebrew lyric line and the other way round (token sets of
+  // norm + skeleton forms, cached and rebuilt when the lyrics map
+  // changes size — admin edits merged in later).
   Catalog.prototype.searchLyrics = function (q, voiceFilter, hiddenIds, hiddenSingers) {
     q = (q || '').trim().toLowerCase();
     if (!q || q.length < 3) return [];
     var self = this;
     var keys = Object.keys(this.lyrics || {});
-    if (!this._lyricsLow || this._lyricsLowCount !== keys.length) {
-      this._lyricsLow = {};
-      keys.forEach(function (vid) {
-        var entry = self.lyrics[vid], text = '';
-        if (typeof entry === 'string') text = entry;
-        else if (entry && Array.isArray(entry.t)) {
-          text = entry.t.map(function (pair) { return String(pair[1] == null ? '' : pair[1]); }).join('\n');
-        }
-        if (text) self._lyricsLow[vid] = { low: text.toLowerCase(), text: text };
-      });
-      this._lyricsLowCount = keys.length;
-    }
-    var out = [];
-    keys.forEach(function (vid) {
-      if (out.length >= 10) return;
-      var cached = self._lyricsLow[vid];
-      if (!cached) return;
-      var at = cached.low.indexOf(q);
-      if (at === -1) return;
+    this._ensureLyricsLow(keys);
+    // Folded sets may still be building in the background; exact hits
+    // return now and folded hits join on a later keystroke.
+    var foldedReady = !!this._lyricsFoldedReady;
+    if (!foldedReady) this._warmLyricsFolded();
+    var qts = queryTokenForms(q);
+    function passes(vid) {
       var song = self.songById(vid);
-      if (!song) return;
-      if (voiceFilter === 'hide-women' && hasWomensVoice(song.sex)) return;
-      if (hiddenIds && hiddenIds[vid]) return;
-      if (isHiddenSinger(song.artist, hiddenSingers)) return;
-      if (!self._passesAcapella(song)) return;
+      if (!song) return null;
+      if (voiceFilter === 'hide-women' && hasWomensVoice(song.sex)) return null;
+      if (hiddenIds && hiddenIds[vid]) return null;
+      if (isHiddenSinger(song.artist, hiddenSingers)) return null;
+      if (!self._passesAcapella(song)) return null;
+      return song;
+    }
+    function lineAround(cached, at) {
       var lineStart = cached.text.lastIndexOf('\n', at) + 1;
       var lineEnd = cached.text.indexOf('\n', at);
       if (lineEnd === -1) lineEnd = cached.text.length;
-      out.push({ song: song, line: cached.text.slice(lineStart, lineEnd).trim() });
+      return cached.text.slice(lineStart, lineEnd).trim();
+    }
+    // A line whose tokens match every query token (folded), for the
+    // snippet of a folded (non-exact) hit.
+    function foldedLine(cached) {
+      var lines = cached.text.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var forms = searchTokens(lines[i]).map(tokenForm);
+        var ok = qts.every(function (qt) {
+          return forms.some(function (f) { return tokenMatchScore(qt, f) >= 40; });
+        });
+        if (ok && lines[i].trim()) return lines[i].trim();
+      }
+      // Tokens may be spread over lines; show the first line that
+      // matches the first query token.
+      for (var j = 0; j < lines.length; j++) {
+        var f2 = searchTokens(lines[j]).map(tokenForm);
+        if (f2.some(function (f) { return tokenMatchScore(qts[0], f) >= 40; }) && lines[j].trim()) {
+          return lines[j].trim();
+        }
+      }
+      return '';
+    }
+    var exact = [], folded = [], seen = {};
+    keys.forEach(function (vid) {
+      var cached = self._lyricsLow[vid];
+      if (!cached) return;
+      var at = cached.low.indexOf(q);
+      if (at !== -1) {
+        if (exact.length < 10) {
+          var song = passes(vid);
+          if (song) { exact.push({ song: song, line: lineAround(cached, at) }); seen[vid] = 1; }
+        }
+        return;
+      }
+      if (!foldedReady || !qts.length || exact.length + folded.length >= 40) return;
+      // Folded AND match: every query token hits a norm or skeleton
+      // token of the lyrics (set lookups only — fast over 3,678 songs).
+      var score = 0;
+      for (var i = 0; i < qts.length; i++) {
+        var qt = qts[i];
+        if (cached.norms[qt.norm]) { score += 100; continue; }
+        var qs = querySkels(qt), hit = 0;
+        for (var j = 0; j < qs.length; j++) {
+          if (cached.skels[qs[j].s]) { hit = Math.max(hit, 60 - qs[j].pen); }
+        }
+        if (!hit) return;
+        score += hit;
+      }
+      var song2 = passes(vid);
+      if (song2) folded.push({ song: song2, line: foldedLine(cached), score: score, vid: vid });
     });
-    return out;
+    folded.sort(function (a, b) { return b.score - a.score; });
+    var out = exact.slice();
+    folded.forEach(function (f) {
+      if (out.length < 10 && !seen[f.vid]) out.push({ song: f.song, line: f.line });
+    });
+    return out.slice(0, 10);
   };
   // Merge admin-added songs (from the backend overlay) into the catalog.
   // Rows: {videoId, title, singer, album, kind}. The singer is resolved to an
@@ -639,9 +1106,17 @@
       });
       added++;
     });
-    if (added) self._buildAlbums();
+    if (added) {
+      self._searchIdx = null; self._searchIdxPartial = null; self._warmingSearchIdx = false;
+      self._buildAlbums();
+      self.warmSearchIndex();
+    }
     return added;
   };
 
+  // Exposed for node tests of the folding rules.
+  Catalog._tokenForm = tokenForm;
+  Catalog._searchTokens = searchTokens;
+  Catalog._tokenMatchScore = tokenMatchScore;
   window.JMCatalog = Catalog;
 })();
