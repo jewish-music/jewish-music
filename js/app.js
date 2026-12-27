@@ -708,6 +708,7 @@
 
   App.render = function () {
     var p = parseHash();
+    if (p.route !== 'search') clearRecognizeResult();
     // jm-v204: the effective Acapella Only is re-checked on every render,
     // so the Sefira / Three Weeks mode switches on or off by itself when
     // the date changes — no restart needed. Cheap (pure date math).
@@ -898,6 +899,7 @@
       if (inp) {
         inp.value = App.searchQ;
         inp.addEventListener('input', function () {
+          clearRecognizeResult();
           App.searchQ = inp.value;
           var res = $('#search-results');
           if (res) res.innerHTML = searchResultsHTML(App.searchQ);
@@ -906,7 +908,7 @@
           // saved only on Enter or when a result is tapped.
         });
         inp.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter') { saveRecentSearch(App.searchQ); inp.blur(); }
+          if (ev.key === 'Enter') { clearRecognizeResult(); saveRecentSearch(App.searchQ); inp.blur(); }
         });
         if (App.searchQ) inp.focus();
       }
@@ -1824,6 +1826,7 @@
       return;
     }
     if (action === 'recognize-song') { recognizeSong(); return; }
+    if (action === 'recognize-dismiss') { clearRecognizeResult(); return; }
     if (action === 'save-audd-token') {
       var tokEl = document.getElementById('audd-token');
       var tokVal = tokEl ? tokEl.value.trim() : '';
@@ -1832,6 +1835,7 @@
       return;
     }
     if (action === 'recognize-search') {
+      clearRecognizeResult();
       var rq2 = (d.q || '').trim();
       var rinp = document.getElementById('search-input');
       if (rinp) rinp.value = rq2;
@@ -1876,6 +1880,7 @@
       toast('Listening… say a song or singer');
       window.JMVoice.listen({
         onresult: function (text) {
+          clearRecognizeResult();
           var inp = document.getElementById('search-input');
           if (inp) inp.value = text;
           App.searchQ = text;
@@ -3089,14 +3094,40 @@
     if (/network|fetch|failed to fetch/i.test(msg)) return 'Recognition needs an internet connection.';
     return msg || 'Recognition did not work — try again.';
   }
+  // jm-v244: the recognize result box must never stick around.
+  // It clears on typing/searching, leaving Search, its own ✕, and
+  // by itself after 10 seconds. Clearing also cancels a result
+  // that is still on its way (generation check in recognizeSong).
+  var _recognizeDismissTimer = null;
+  function clearRecognizeResult() {
+    App._recognizeGen = (App._recognizeGen || 0) + 1;
+    if (_recognizeDismissTimer) { clearTimeout(_recognizeDismissTimer); _recognizeDismissTimer = null; }
+    var box = document.getElementById('recognize-result');
+    if (box) box.innerHTML = '';
+  }
+  function showRecognizeResult(html, autoDismiss) {
+    var box = document.getElementById('recognize-result');
+    if (!box) return;
+    if (_recognizeDismissTimer) { clearTimeout(_recognizeDismissTimer); _recognizeDismissTimer = null; }
+    box.innerHTML = '<div class="recognize-wrap">' + html +
+      '<button class="recognize-close" data-action="recognize-dismiss" aria-label="Close">\u2715</button></div>';
+    if (autoDismiss) {
+      _recognizeDismissTimer = setTimeout(function () {
+        _recognizeDismissTimer = null;
+        var b = document.getElementById('recognize-result');
+        if (b) b.innerHTML = '';
+      }, 10000);
+    }
+  }
   function recognizeSong() {
     if (App._recognizing) return;
     var box = document.getElementById('recognize-result');
     var btn = document.querySelector('[data-action="recognize-song"]');
     var seconds = 8;
+    var gen = (App._recognizeGen = (App._recognizeGen || 0) + 1);
     App._recognizing = true;
     if (btn) { btn.disabled = true; btn.textContent = '🎧 Listening… ' + seconds; }
-    if (box) box.innerHTML = '<div class="recognize-box">Listening… hold the phone near the music.</div>';
+    if (box) showRecognizeResult('<div class="recognize-box">Listening… hold the phone near the music.</div>', false);
     var left = seconds;
     var tick = setInterval(function () {
       left--;
@@ -3106,13 +3137,14 @@
       clearInterval(tick);
       App._recognizing = false;
       if (btn) { btn.disabled = false; btn.textContent = '🎧 Recognize a song'; }
-      if (box) box.innerHTML = html;
+      // Cleared while listening (typed, searched, left) — stay gone.
+      if (gen === App._recognizeGen) showRecognizeResult(html, true);
     }
     var hasNative = !!(window.JM && (typeof window.JM.recordAudio === 'function' ||
       typeof window.JM.recordAudioBase64 === 'function'));
     (hasNative ? recordNativeAudio(seconds) : recordWebAudio(seconds)).then(function (blob) {
       if (btn) btn.textContent = '🎧 Checking…';
-      if (box) box.innerHTML = '<div class="recognize-box">Checking what song this is…</div>';
+      if (box && gen === App._recognizeGen) showRecognizeResult('<div class="recognize-box">Checking what song this is…</div>', false);
       var token = String(App.store.get('auddToken') || '').trim() || 'test';
       var ext = /mp4|m4a/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : /wav/.test(blob.type) ? 'wav' : 'webm';
       var fd = new FormData();
@@ -4800,8 +4832,9 @@
     // Tapping the username pill when already signed in must NOT open
     // the whole Settings page — just say who is signed in.
     if (a === 'whoami') { var wu = App.store.get('user'); if (wu) toast('Signed in as ' + wu.username); return; }
-    if (a === 'clear-search') { App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
+    if (a === 'clear-search') { clearRecognizeResult(); App.searchQ = ''; var i = $('#search-input'); if (i) { i.value = ''; } var r = $('#search-results'); if (r) r.innerHTML = searchResultsHTML(''); return; }
     if (a === 'recent-search') {
+      clearRecognizeResult();
       // Re-run a recent search: fill the box and show its results.
       var rq = (d.q || '').trim();
       if (!rq) return;
