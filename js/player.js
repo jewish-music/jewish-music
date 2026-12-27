@@ -78,6 +78,7 @@
       if (b.setAutoPauseDisconnect) b.setAutoPauseDisconnect(s.autoPauseDisconnect !== false);
       if (b.setVoiceFilter) b.setVoiceFilter(s.voiceFilter === 'hide-women' ? 'men-only' : 'all');
       if (b.setAudioQuality) b.setAudioQuality(s.audioQualityWifi || 'high', s.audioQualityMobile || 'medium');
+      if (b.setDownloadQuality) b.setDownloadQuality(s.downloadQuality || 'normal');
       var src = s.streamSources || {};
       if (b.setStreamSource) Object.keys(src).forEach(function (k) {
         // WEB_CREATOR needs a YouTube sign-in the app does not have — it
@@ -237,7 +238,51 @@
   // video ~40 MB. The Downloads screen reports the real total from the
   // native bridge; this is only the pre-download estimate.
   Player.prototype.estimateDownloadBytes = function (song, isVideo) {
-    return isVideo ? 40 * 1024 * 1024 : 8 * 1024 * 1024;
+    if (isVideo) return 40 * 1024 * 1024;
+    var q = (this.store && this.store.get('downloadQuality')) || 'normal';
+    return (q === 'low' ? 2 : q === 'high' ? 10 : 5) * 1024 * 1024;
+  };
+  // Direct audio stream URL for Chromecast, when one is available.
+  // Today neither backend exposes one (web = YouTube IFrame, native =
+  // ExoPlayer/NewPipe behind the bridge), so this resolves null and
+  // Cast says so plainly. If a resolver appears — song.streamUrl, or
+  // a bridge/shim getStreamUrl / resolveStreamUrl / getAudioStreamUrl
+  // returning a URL string, {url, contentType}, a JSON string of
+  // that, or a Promise of any of those — Cast starts working with no
+  // UI change. Resolves {url, contentType} or null; never rejects.
+  Player.prototype.getStreamUrl = function (song) {
+    song = song || this.current;
+    if (!song) return Promise.resolve(null);
+    function normalize(val) {
+      if (!val) return null;
+      if (typeof val === 'string') {
+        if (/^https?:\/\//i.test(val)) return { url: val, contentType: '' };
+        try { return normalize(JSON.parse(val)); } catch (e) { return null; }
+      }
+      if (typeof val === 'object') {
+        var url = val.url || val.streamUrl || val.audioUrl || '';
+        if (/^https?:\/\//i.test(url)) {
+          return { url: url, contentType: val.contentType || val.mimeType || val.type || '' };
+        }
+      }
+      return null;
+    }
+    var direct = normalize(song.streamUrl || song.audioUrl || song.url || '');
+    if (direct) return Promise.resolve(direct);
+    var sources = [this.backend, this._web, (typeof window !== 'undefined') ? window.JM : null];
+    var names = ['getStreamUrl', 'resolveStreamUrl', 'getAudioStreamUrl', 'getCurrentStreamUrl'];
+    for (var i = 0; i < sources.length; i++) {
+      var src = sources[i];
+      if (!src) continue;
+      for (var j = 0; j < names.length; j++) {
+        if (typeof src[names[j]] !== 'function') continue;
+        try {
+          var ret = src[names[j]](song.videoId);
+          return Promise.resolve(ret).then(normalize).catch(function () { return null; });
+        } catch (e) { return Promise.resolve(null); }
+      }
+    }
+    return Promise.resolve(null);
   };
   // Stream F (21): pre-cache the next song in the queue while the
   // current one plays, so playback survives dead zones. Web: the shim
@@ -404,7 +449,26 @@
   Player.prototype.download = function (song) {
     if (!song) return;
     if (this.native) {
-      this._call('download', [song.videoId, this.mode === 'video']);
+      // Pass title/artist/album too when the bridge can take them, so
+      // the saved file is named/tagged properly. Feature-detect: a
+      // capability flag, or the bridge function's declared arity
+      // (Java bridge methods may report 0, so also try the 5-arg call
+      // and fall back to the old 2-arg call if it throws).
+      var b = this.backend;
+      var args5 = [song.videoId, this.mode === 'video',
+        song.title || '', song.artist || '', song.album || ''];
+      var supportsMeta = !!(b && (b.downloadSupportsMetadata || b.hasDownloadMetadata ||
+        (typeof b.download === 'function' && b.download.length >= 5)));
+      if (supportsMeta) {
+        this._call('download', args5);
+      } else {
+        try {
+          if (!b || typeof b.download !== 'function') throw new Error('no download bridge');
+          b.download.apply(b, args5);
+        } catch (e) {
+          this._call('download', [song.videoId, this.mode === 'video']);
+        }
+      }
     } else {
       this._notify({ type: 'error', message: 'Downloading works in the Android app.' });
     }
