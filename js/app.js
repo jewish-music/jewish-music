@@ -2039,10 +2039,24 @@
       if (hasBridge) {
         try { App.player._call('checkForUpdate'); } catch (e) { try { window.JM.checkForUpdate(); } catch (e2) {} }
         toast('Checking for updates…');
+        // jm-v246: refresh the catalog files too, silently — the native
+        // check only covers the APK version.
+        try { App.catalog.refreshLive().catch(function () {}); } catch (e) {}
         return;
       }
-      App.api.overlay().then(function (o) {
-        if (!o || o.error) { toast('Could not refresh — check your connection'); return; }
+      // jm-v246: web/iPhone — Check now must actually refetch the live
+      // catalog files, not only the Supabase overlay. Before this it
+      // toasted the same stale count forever (29,118 on his iPhone
+      // while live was 32,523). Overlay applies after the swap so
+      // admin-added songs are not wiped by the fresh ingest.
+      toast('Refreshing catalog…');
+      Promise.all([
+        App.catalog.refreshLive().then(function (r) { return r; }, function () { return null; }),
+        App.api.overlay().then(function (o) { return o; }, function () { return null; })
+      ]).then(function (res) {
+        var refreshed = res[0], o = res[1];
+        if (!refreshed && (!o || o.error)) { toast('Could not refresh — check your connection'); return; }
+        if (!o || o.error) o = {};
         if (o.banner != null) App.store.set('banner', o.banner);
         if (o.curated) App.store.set('curated', o.curated);
         if (o.hiddenSongs) Object.keys(o.hiddenSongs).forEach(function (k) { App.store.data.hiddenSongs[k] = true; });
@@ -2055,7 +2069,9 @@
         }
         if (o.addedSongs && o.addedSongs.length) App.catalog.addOverlaySongs(o.addedSongs);
         App.store.save();
-        toast('Catalog refreshed — ' + App.catalog.songs.length.toLocaleString() + ' songs');
+        toast(refreshed
+          ? 'Catalog refreshed — ' + App.catalog.songs.length.toLocaleString() + ' songs · ' + App.catalog.artists.length + ' singers'
+          : 'Could not reach the song server — showing ' + App.catalog.songs.length.toLocaleString() + ' songs');
         App.render();
       });
       return;
@@ -6104,7 +6120,7 @@
         // Fresh catalog = fresh folded search index, built in the
         // background so Search never pays for it on a keystroke.
         try { App.catalog.warmSearchIndex(); } catch (e) {}
-        if (App.route === 'home') App.render();
+        if (App.route === 'home' || App.route === 'settings') App.render();
       };
     }
     if (!window.JM_ADMIN_APP) App.catalog.load().then(function () {
