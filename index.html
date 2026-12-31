@@ -88,7 +88,11 @@
     if ('serviceWorker' in navigator &&
         (location.protocol === 'https:' || location.protocol === 'http:')) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js').catch(function () {});
+        navigator.serviceWorker.register('sw.js').then(function (reg) {
+          // jm-v246: iOS Safari PWAs check for a new service worker
+          // rarely; ask explicitly on every open so web updates land.
+          try { reg.update(); } catch (e) {}
+        }).catch(function () {});
       });
     }
   } catch (e) { /* offline cache is optional */ }
