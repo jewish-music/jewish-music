@@ -4,7 +4,7 @@
 // never registers this (see the guard in index.html).
 'use strict';
 
-var CACHE = 'jm-v245';
+var CACHE = 'jm-v246';
 
 var DATA_URLS = [
   'data/music.json',
@@ -79,24 +79,30 @@ self.addEventListener('fetch', function (event) {
     // once (home must not wait on the network), refresh the cache in
     // the background. Explicit no-cache/reload requests (the catalog
     // live-refresh) still go network-first.
-    var networkFirst = req.cache === 'no-cache' || req.cache === 'reload';
+    // jm-v246: a query-stamped data URL is an explicit refresh (Check
+    // now / catalog live fetch) — network-first, and stored under the
+    // clean URL so the next plain read hits the fresh copy. iOS Safari
+    // ignores fetch cache modes, so the stamp is the signal.
+    var busted = url.search.indexOf('t=') !== -1;
+    var networkFirst = busted || req.cache === 'no-cache' || req.cache === 'reload';
+    var cleanUrl = url.origin + url.pathname;
     var network = fetch(req, { cache: 'no-cache' }).then(function (res) {
       if (res && res.ok) {
         var copy = res.clone();
-        caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+        caches.open(CACHE).then(function (cache) { cache.put(cleanUrl, copy); });
       }
       return res;
     });
     if (networkFirst) {
       event.respondWith(network.catch(function () {
-        return caches.match(req).then(function (hit) {
+        return caches.match(cleanUrl).then(function (hit) {
           if (hit) return hit;
           return new Response('', { status: 503, statusText: 'Offline' });
         });
       }));
     } else {
       event.respondWith(
-        caches.match(req).then(function (hit) {
+        caches.match(cleanUrl).then(function (hit) {
           if (hit) { event.waitUntil(network.catch(function () {})); return hit; }
           return network;
         })
