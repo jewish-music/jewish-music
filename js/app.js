@@ -801,23 +801,11 @@
     }
     var main = $('#screen');
     var fn = Screens[p.route] || Screens.home;
-    // Leaving Now Playing in video mode: the video box (np-ytwrap) is
-    // about to be destroyed by the innerHTML swap below, which kills
-    // the YouTube player and stops the music. Move it to the hidden
-    // holder FIRST (recreated there, same song + position) so the audio
-    // keeps playing while you browse. Coming back to Now Playing in
-    // video mode moves it back into the box via renderNowPlaying.
-    if (p.route !== 'nowplaying' && App.player && !App.player.native && App.player._web && App.player._web.current) {
-      try {
-        var _wrap = document.getElementById('np-ytwrap');
-        var _ytEl = document.getElementById('yt-player');
-        if (_wrap && _ytEl && _ytEl.parentNode === _wrap) {
-          var _holder = document.getElementById('yt-holder');
-          if (!_holder) { _holder = document.createElement('div'); _holder.id = 'yt-holder'; _holder.style.cssText = 'position:fixed;width:320px;height:180px;overflow:hidden;pointer-events:none;left:-9999px;top:0'; document.body.appendChild(_holder); }
-          App.player._web._ensurePlayerIn(_holder);
-        }
-      } catch (e) {}
-    }
+    // jm-v247: leaving Now Playing no longer destroys/recreates the web
+    // YouTube player (that lost the tap gesture and iOS blocked the
+    // recreated player). The player lives permanently in #yt-holder;
+    // _syncYtHolder (called after render) parks it offscreen, audio
+    // keeps playing while browsing.
     // Stream A: navigating to a different screen ends select mode
     // (selection is transient); a re-render of the same screen keeps it.
     if (key !== App._currentKey) {
@@ -875,6 +863,7 @@
     afterRender(p.route, p.arg);
     App.updateMiniPlayer();
     App._updateVideoBg();
+    App._syncYtHolder();
   };
 
   function afterRender(route, arg) {
@@ -4013,7 +4002,12 @@
     var st = App.store;
     var html = '<div class="np-box' + (isVideo ? ' video-active' : '') + '" id="np-box">' +
       (isVideo
-        ? '<div class="ytwrap" id="np-ytwrap"></div>'
+        ? '<div class="ytwrap" id="np-ytwrap"></div>' +
+          // jm-v247: our own cover over the YouTube iframe whenever it is
+          // not actually playing — current song artwork + our play button,
+          // so no YouTube thumbnail / red play button / branding shows.
+          // Hidden the moment playback starts (updateProgressUI).
+          '<div class="np-cover' + (p.playing ? ' hide' : '') + '" id="np-cover"><img class="art" src="' + esc(thumbBig(song)) + '" onerror="this.onerror=null;this.src=\'' + esc(thumb(song)) + '\'" alt=""><button class="np-cover-play" id="np-cover-play" aria-label="Play">▶</button></div>'
         : '<img class="art" src="' + esc(thumbBig(song)) + '" onerror="this.onerror=null;this.src=\'' + esc(thumb(song)) + '\'" alt="">') +
       // v1.24: tap zone over the art/video (the YouTube iframe swallows
       // taps, so this layer catches them): tap toggles the controls,
@@ -4065,32 +4059,56 @@
   // normal background stays.
   App._updateVideoBg = function () {
     try {
-      var on = App.route === 'nowplaying' && App.player && App.player.mode === 'video';
+      // jm-v247: transparent background is ONLY for the native Android
+      // video surface behind the WebView. On web/iPhone there is no
+      // surface behind, so it made the whole player screen white.
+      var on = App.route === 'nowplaying' && App.player && App.player.native && App.player.mode === 'video';
       document.body.classList.toggle('jm-video', !!on);
     } catch (e) {}
   };
+
+  // jm-v247: position the permanent web YouTube player (#yt-holder, a
+  // body-level fixed box) exactly over the Now Playing video placeholder.
+  // Only CSS changes — the iframe is never moved in the DOM, never
+  // destroyed, so playback and the iOS tap-gesture permission survive
+  // screen and track changes. Offscreen (audio mode / other screens)
+  // it parks at the old hidden spot and audio keeps playing.
+  App._syncYtHolder = function () {
+    try {
+      var holder = document.getElementById('yt-holder');
+      if (!holder) return;
+      if (App.player && App.player.native) { holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:180px;overflow:hidden;pointer-events:none'; return; }
+      var wrap = document.getElementById('np-ytwrap');
+      if (App.route === 'nowplaying' && App.player && App.player.mode === 'video' && wrap) {
+        var r = wrap.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:none;z-index:1;border-radius:20px;background:#000';
+          var el = document.getElementById('yt-player');
+          if (el) { el.style.width = '100%'; el.style.height = '100%'; }
+          return;
+        }
+      }
+      holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:180px;overflow:hidden;pointer-events:none';
+    } catch (e) {}
+  };
+  if (!App._ytSyncBound) {
+    App._ytSyncBound = true;
+    window.addEventListener('resize', function () { App._syncYtHolder(); });
+    document.addEventListener('scroll', function () { App._syncYtHolder(); }, true);
+    document.addEventListener('fullscreenchange', function () { setTimeout(function () { App._syncYtHolder(); }, 50); });
+  }
 
   App.renderNowPlaying = function (full) {
     if (App.route !== 'nowplaying') return;
     if (!App.player) return; // v1.36 (#61): not created until the catalog loads
     var root = $('#np-root');
     if (!root || full) { if (App.route === 'nowplaying') { var m = $('#screen'); if (m && App.player.current) m.innerHTML = Screens.nowplaying(); } }
-    // Move the web YouTube player into the video box when in video mode.
-    // v1.19: NEVER move the iframe with appendChild — moving a YouTube
-    // iframe reloads it and kills playback (black video, frozen position,
-    // Audio never resumed). _ensurePlayerIn recreates it in the right
-    // container at the same video + position instead, and is a no-op when
-    // it is already there.
+    // jm-v247: the web player is permanent in #yt-holder — just position
+    // it over the video box (or park it offscreen in audio mode).
     if (!App.player.native && App.player._web) {
-      var wrap = document.getElementById('np-ytwrap');
-      var holder = document.getElementById('yt-holder');
-      var target = (App.player.mode === 'video' && wrap) ? wrap : holder;
-      if (target) {
-        try { App.player._web._ensurePlayerIn(target); } catch (e) {}
-        var el2 = document.getElementById('yt-player');
-        if (el2) { el2.style.width = '100%'; el2.style.height = '100%'; }
-      }
+      try { App.player._web._ensurePlayerIn(); } catch (e) {}
     }
+    App._syncYtHolder();
     updateProgressUI();
     App._bindNpBox();
     App._updateVideoBg();
@@ -4108,6 +4126,12 @@
     box.dataset.npbound = '1';
     var zone = document.getElementById('np-tapzone');
     if (!zone) return;
+    var coverPlay = document.getElementById('np-cover-play');
+    if (coverPlay) coverPlay.addEventListener('click', function (e) {
+      e.stopPropagation();
+      // jm-v247: a real tap — resume inside the gesture so iOS allows it.
+      if (App.player && !App.player.playing) App.player.resume();
+    });
     var clickTimer = null;
     function pokeControls() {
       box.classList.remove('hide-ctl');
@@ -4177,6 +4201,12 @@
     // YouTube iframe), so the button must stay correct on progress updates.
     var pb = document.querySelector('#np-root .playbig');
     if (pb) pb.textContent = p.playing ? '❚❚ Pause' : '▶ Play';
+    // jm-v247: cover (our artwork + play button) shows whenever the web
+    // video is not actually playing, hiding all YouTube UI; it lifts
+    // the moment playback starts.
+    var cover = document.getElementById('np-cover');
+    if (cover) cover.classList.toggle('hide', !!p.playing);
+    App._syncYtHolder();
     // Mini-player ring + lyrics highlight follow playback.
     App.updateMiniPlayer();
     if (App.route === 'lyrics') App.highlightLyrics(p.position || 0);
@@ -5019,7 +5049,9 @@
       return;
     }
     if (a === 'fullscreen') {
-      var box = $('#np-box');
+      // jm-v247: on web the video lives in #yt-holder, not in the box.
+      var box = (App.player && !App.player.native && App.player.mode === 'video')
+        ? document.getElementById('yt-holder') : $('#np-box');
       if (box) {
         if (document.fullscreenElement) document.exitFullscreen();
         else if (box.requestFullscreen) box.requestFullscreen();
