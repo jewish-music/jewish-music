@@ -153,6 +153,8 @@
       // Stream C: the backend queue changed (next/prev, native
       // auto-queue) — keep the persisted Up Next in sync.
       this._persistQueue();
+    } else if (ev.type === 'ad') {
+      this.adShowing = !!ev.ad; // jm-v249: YouTube ad in the web embed
     } else if (ev.type === 'mode') {
       this.mode = ev.mode || this.mode;
     } else if (ev.type === 'error') {
