@@ -696,12 +696,17 @@ input[type="search"]::-ms-clear{display:none}
 .np-cover-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:none;background:var(--pink);color:var(--pink-text);font-size:30px;display:flex;align-items:center;justify-content:center;pointer-events:auto;box-shadow:0 6px 24px rgba(0,0,0,.55);cursor:pointer}
 .np-cover.hide .np-cover-play{pointer-events:none}
 #yt-holder iframe{width:100%;height:100%;border:0;display:block}
+/* jm-v250: own stream player (no ads) */
+#yt-holder video{width:100%;height:100%;display:block;background:#000;object-fit:contain}
+#yt-holder audio{display:none}
 
 /* jm-v248: web video taps must reach the YouTube player itself so its
    own Skip Ad button works (ads are YouTube's; no overlay may block
    them). Our tap zone steps aside on web video only; Audio/Video,
    quality and fullscreen buttons (z-index 3) stay tappable. */
-.np-box.web-video .np-tapzone{pointer-events:none}
+/* jm-v250: stream video uses our tap zone again; only the embed
+   fallback needs taps to reach YouTube (Skip Ad). */
+body.jm-embed .np-box.web-video .np-tapzone{pointer-events:none}
 
 /* jm-v249: ad surfaced over artwork in audio mode - taps go to the
    YouTube player so Skip Ad works. */
