@@ -192,11 +192,11 @@
       this.queue = [song]; this.index = 0;
       this._call('play', [song.videoId, song.title || '', song.artist || '', song.album || '']);
     }
-    this.current = song; this.playing = true; this.position = 0; this.duration = song.duration || 0;
+    this.current = song; this.playing = this.native; this.position = 0; this.duration = song.duration || 0; // jm-v247 web: playing only when YT reports it
     this.store.recordPlay(song.videoId, false);
     this._persistQueue();
     this._notify({ type: 'track', videoId: song.videoId });
-    this._notify({ type: 'state', playing: true });
+    if (this.native) this._notify({ type: 'state', playing: true });
     // Stream F (21): start resolving the next song in the queue now.
     this.precacheNext();
   };
@@ -308,7 +308,7 @@
     }
   };
   Player.prototype.pause = function () { this.playing = false; this._call('pause'); this._notify({ type: 'state', playing: false }); };
-  Player.prototype.resume = function () { this.playing = true; this._call('resume'); this._notify({ type: 'state', playing: true }); };
+  Player.prototype.resume = function () { if (this.native) this.playing = true; this._call('resume'); if (this.native) this._notify({ type: 'state', playing: true }); }; // jm-v247
   Player.prototype.toggle = function () { if (this.playing) this.pause(); else this.resume(); };
   Player.prototype.next = function () { this._call('next'); };
   Player.prototype.prev = function () { this._call('prev'); };
