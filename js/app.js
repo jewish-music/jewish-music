@@ -4084,7 +4084,11 @@
       if (App.route === 'nowplaying' && App.player && (App.player.mode === 'video' || App.player.adShowing) && wrap) {
         var r = wrap.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
-          holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:auto;z-index:1;border-radius:20px;background:#000';
+          // jm-v250: stream engine = our own <video>, taps belong to
+          // our tap zone; embed fallback = taps must reach YouTube.
+          var isEmbed = holder.dataset && holder.dataset.engine === 'embed';
+          document.body.classList.toggle('jm-embed', !!isEmbed);
+          holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:' + (isEmbed ? 'auto' : 'none') + ';z-index:1;border-radius:20px;background:#000';
           var el = document.getElementById('yt-player');
           if (el) { el.style.width = '100%'; el.style.height = '100%'; }
           return;
