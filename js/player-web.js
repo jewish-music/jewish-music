@@ -29,6 +29,7 @@
     // at; _loadedVideoId is the video the live player last loaded.
     this._lastPos = 0; this._loadedVideoId = null; this._resumePos = 0;
     this._state = -1; this._watchdog = null; // jm-v247 real YT state
+    this._adShowing = false; this._adVotes = 0; // jm-v249 YouTube ad detection
     this._loadAPI();
     this._setupMediaSession();
   }
@@ -116,11 +117,32 @@
       var t = self.player.getCurrentTime();
       // v1.19: remember the live position — a mode switch recreates the
       // player and must resume from here, at the same second.
-      if (isFinite(t) && t >= 0) self._lastPos = t;
+      if (isFinite(t) && t >= 0 && !self._adShowing) self._lastPos = t;
+      self._checkAd();
       self._emit('progress', { position: t, duration: self.player.getDuration() || 0 });
     }, 500);
   };
   WebPlayer.prototype._stopProgress = function () { if (this._progressId) { clearInterval(this._progressId); this._progressId = null; } };
+  // jm-v249: ads come from the YouTube embed itself (audio mode too —
+  // same hidden player). The API has no ad event, but while an ad plays
+  // getVideoData() reports the AD's video id, not the song's. Two
+  // consecutive mismatches = ad; two matches = song. The UI then
+  // surfaces the player so YouTube's own Skip Ad button is tappable.
+  // Nothing is blocked or hidden — the ad plays in full view.
+  WebPlayer.prototype._checkAd = function () {
+    try {
+      if (!this.player || !this.player.getVideoData || !this._loadedVideoId) return;
+      var d = this.player.getVideoData();
+      var id = d && d.video_id;
+      if (!id) return;
+      var mismatch = id !== this._loadedVideoId;
+      if (mismatch === this._adShowing) { this._adVotes = 0; return; }
+      if (++this._adVotes >= 2) {
+        this._adVotes = 0; this._adShowing = mismatch;
+        this._emit('ad', { ad: mismatch });
+      }
+    } catch (e) {}
+  };
   WebPlayer.prototype._applyQuality = function () {
     if (!this.player || !this.player.setPlaybackQuality) return;
     var q = this.quality === 'auto' ? 'default' : (this.quality === '1080p' ? 'hd1080' : this.quality === '720p' ? 'hd720' : this.quality === '360p' ? 'large' : 'small');
