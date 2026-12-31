@@ -4078,8 +4078,10 @@
       var holder = document.getElementById('yt-holder');
       if (!holder) return;
       if (App.player && App.player.native) { holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:180px;overflow:hidden;pointer-events:none'; return; }
-      var wrap = document.getElementById('np-ytwrap');
-      if (App.route === 'nowplaying' && App.player && App.player.mode === 'video' && wrap) {
+      // jm-v249: during a YouTube ad the player surfaces over the
+      // artwork even in audio mode, so Skip Ad is tappable.
+      var wrap = document.getElementById('np-ytwrap') || document.getElementById('np-box');
+      if (App.route === 'nowplaying' && App.player && (App.player.mode === 'video' || App.player.adShowing) && wrap) {
         var r = wrap.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
           holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:auto;z-index:1;border-radius:20px;background:#000';
@@ -4206,6 +4208,8 @@
     // the moment playback starts.
     var cover = document.getElementById('np-cover');
     if (cover) cover.classList.toggle('hide', !!p.playing);
+    var npBox = document.getElementById('np-box');
+    if (npBox) npBox.classList.toggle('ad-showing', !!p.adShowing);
     App._syncYtHolder();
     // Mini-player ring + lyrics highlight follow playback.
     App.updateMiniPlayer();
@@ -6212,6 +6216,9 @@
           if (App.route === 'nowplaying') updateProgressUI();
           App.updateMiniPlayer();
           // jm-v218: play/pause state for the watch / lock screen.
+        } else if (ev.type === 'ad') {
+          if (ev.ad) toast(App.route === 'nowplaying' ? 'Ad from YouTube \u2014 tap Skip when it shows' : 'YouTube ad playing \u2014 open the player to skip it');
+          if (App.route === 'nowplaying') updateProgressUI();
         } else if (ev.type === 'error') toast(ev.message || 'Could not play this song.');
         else if (ev.type === 'saveFile') {
           if (ev.status === 'done') toast('Saved to Downloads: ' + (ev.filename || '') + (ev.videoOnly ? ' (video only, no sound)' : ''));
