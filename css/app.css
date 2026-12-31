@@ -685,3 +685,14 @@ input[type="search"]::-ms-clear{display:none}
 .mic-blocked-box p{color:var(--muted);font-size:14.5px;line-height:1.5;margin-bottom:18px}
 .mic-blocked-box .row{display:flex;gap:10px}
 .mic-blocked-box .row .btn{flex:1}
+
+/* jm-v247: our cover over the web YouTube iframe while it is not playing
+   (current artwork + our play button — no YouTube thumbnail/branding).
+   Only the play button takes taps, so Audio/Video + quality + fullscreen
+   stay reachable. Lifts when playback starts. */
+.np-cover{position:absolute;inset:0;z-index:4;background:#000;pointer-events:none;transition:opacity .25s}
+.np-cover.hide{opacity:0}
+.np-cover img.art{width:100%;height:100%;object-fit:cover;display:block}
+.np-cover-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:none;background:var(--pink);color:var(--pink-text);font-size:30px;display:flex;align-items:center;justify-content:center;pointer-events:auto;box-shadow:0 6px 24px rgba(0,0,0,.55);cursor:pointer}
+.np-cover.hide .np-cover-play{pointer-events:none}
+#yt-holder iframe{width:100%;height:100%;border:0;display:block}
