@@ -28,6 +28,7 @@
     // progress ticker); _resumePos is the position a recreate must start
     // at; _loadedVideoId is the video the live player last loaded.
     this._lastPos = 0; this._loadedVideoId = null; this._resumePos = 0;
+    this._state = -1; this._watchdog = null; // jm-v247 real YT state
     this._loadAPI();
     this._setupMediaSession();
   }
@@ -74,26 +75,30 @@
     // v1.19: the player is created in the given container (the video box
     // in video mode, the hidden holder in audio mode). It is NEVER moved
     // afterwards — moving a YouTube iframe reloads it and kills playback.
-    var holder = parentEl;
-    if (!holder) {
-      holder = document.getElementById('yt-holder');
-      if (!holder) { holder = document.createElement('div'); holder.id = 'yt-holder'; document.body.appendChild(holder); }
-    }
+    // jm-v247: ONE permanent player in #yt-holder, created once and
+    // NEVER destroyed/moved/recreated. The old destroy+recreate on every
+    // screen/track change lost the tap gesture, so iOS blocked autoplay
+    // and left the YouTube thumbnail + red play button on screen (and a
+    // stale one — Lucky Abba stayed while titles changed). app.js only
+    // repositions the holder with CSS over the video box.
+    var holder = document.getElementById('yt-holder');
+    if (!holder) { holder = document.createElement('div'); holder.id = 'yt-holder'; document.body.appendChild(holder); }
     var div = document.createElement('div'); div.id = 'yt-player'; holder.appendChild(div);
     this.player = new YT.Player('yt-player', {
       width: '100%', height: '100%',
-      playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0 },
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, cc_load_policy: 0 },
       events: {
         onReady: function () {
           self.ready = true;
           if (self._pendingPlay) { var p = self._pendingPlay; self._pendingPlay = null; self.play(p[0], p[1]); }
         },
         onStateChange: function (e) {
-          var st = e.data;
-          if (st === YT.PlayerState.PLAYING) { self._emit('state', { playing: true }); self._startProgress(); self._applyQuality(); }
+          var st = e.data; self._state = st;
+          if (st === YT.PlayerState.PLAYING) { self._clearWatchdog(); self._emit('state', { playing: true }); self._startProgress(); self._applyQuality(); }
           else if (st === YT.PlayerState.PAUSED) { self._emit('state', { playing: false }); self._stopProgress(); }
           else if (st === YT.PlayerState.ENDED) { self._emit('state', { playing: false, ended: true }); self._stopProgress(); self._onEnded(); }
           else if (st === YT.PlayerState.BUFFERING) { self._emit('state', { buffering: true }); }
+          else if (st === YT.PlayerState.CUED || st === YT.PlayerState.UNSTARTED) { self._emit('state', { playing: false, cued: true }); }
         },
         onError: function (e) { self._emit('error', { code: e.data, message: 'This video could not play. Trying the next one…' }); self.next(); }
       }
@@ -163,10 +168,24 @@
     // playVideo() right after forces it to start.
     try { this.player.playVideo(); } catch (e) {}
     if (isNew) { this._emit('track', {}); this._updateMediaSession(); }
+    this._armWatchdog(videoId);
     // Stream F (21): start resolving the next song in the queue now.
     var _nxt = this.queue[(this.index + 1) % this.queue.length];
     if (_nxt && _nxt.videoId && _nxt.videoId !== videoId) this.precache(_nxt.videoId);
-    this._emit('state', { playing: true });
+    // jm-v247: do NOT claim playing until YT reports PLAYING — the UI
+    // showed Pause over a stuck thumbnail. Buffering until then; the
+    // watchdog flips to a custom tap-to-play cover if iOS blocked it.
+    this._emit('state', { buffering: true });
+  };
+  WebPlayer.prototype._clearWatchdog = function () { if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; } };
+  WebPlayer.prototype._armWatchdog = function (videoId) {
+    var self = this; this._clearWatchdog();
+    this._watchdog = setTimeout(function () {
+      self._watchdog = null;
+      if (self.current && self.current.videoId === videoId && self._state !== 1) {
+        self._emit('state', { playing: false, blocked: true });
+      }
+    }, 3000);
   };
   WebPlayer.prototype.playQueue = function (list, index) {
     // v1.17: the facade JSON-stringifies the queue before it crosses the
@@ -184,7 +203,16 @@
     this._emit('queue', { queue: this.queue, index: this.index });
   };
   WebPlayer.prototype.pause = function () { if (this.player && this.player.pauseVideo) this.player.pauseVideo(); };
-  WebPlayer.prototype.resume = function () { if (this.player && this.player.playVideo) this.player.playVideo(); };
+  WebPlayer.prototype.resume = function () {
+    if (!this.player || !this.player.playVideo) return;
+    // jm-v247: called from a real tap (custom play cover / Play button).
+    // If iOS left the video cued/unstarted, load+play inside this gesture.
+    if ((this._state === -1 || this._state === 0) && this.current && this.player.loadVideoById) { // cued (5) is already loaded — playVideo below starts it
+      try { this.player.loadVideoById(this.current.videoId, this._lastPos || 0); } catch (e) {}
+      this._armWatchdog(this.current.videoId);
+    }
+    try { this.player.playVideo(); } catch (e) {}
+  };
   WebPlayer.prototype.next = function () {
     if (!this.queue.length) return;
     if (this.shuffle && this.queue.length > 1) { var ni = this.index; while (ni === this.index) ni = Math.floor(Math.random() * this.queue.length); this.index = ni; }
@@ -217,27 +245,9 @@
   // so the toggle resumes at the same second. When it is already in the
   // right container this is a no-op — no rebuild, no rebuffer.
   WebPlayer.prototype._ensurePlayerIn = function (target) {
-    if (!target || !this.current || !this.current.videoId) return;
-    var el = document.getElementById('yt-player');
-    if (el && el.parentNode === target) return;
-    // Save the resume position from the live player when it still answers;
-    // otherwise fall back to the last position the progress ticker saw.
-    var pos = this._lastPos || 0;
-    try {
-      if (this.player && this.player.getCurrentTime) {
-        var t = this.player.getCurrentTime();
-        if (isFinite(t) && t > 0) pos = t;
-      }
-    } catch (e) {}
-    var vid = this.current.videoId, meta = this.current;
-    try { if (this.player && this.player.destroy) this.player.destroy(); } catch (e) {}
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-    this.player = null; this.ready = false;
-    this._stopProgress();
-    this._loadedVideoId = vid;
-    this._resumePos = pos;
-    this._pendingPlay = [vid, meta];
-    this._create(target);
+    // jm-v247: no destroy/recreate/move ever (see _create). The player
+    // lives permanently in #yt-holder; app.js positions that holder.
+    if (!this.player) this._create();
   };
   WebPlayer.prototype.setSleepTimer = function (minutes) {
     var self = this;
