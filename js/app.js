@@ -4000,7 +4000,7 @@
     var isVideo = p.mode === 'video';
     var fav = App.store.isFav(song.videoId);
     var st = App.store;
-    var html = '<div class="np-box' + (isVideo ? ' video-active' : '') + '" id="np-box">' +
+    var html = '<div class="np-box' + (isVideo ? ' video-active' + (p.native ? '' : ' web-video') : '') + '" id="np-box">' +
       (isVideo
         ? '<div class="ytwrap" id="np-ytwrap"></div>' +
           // jm-v247: our own cover over the YouTube iframe whenever it is
@@ -4082,7 +4082,7 @@
       if (App.route === 'nowplaying' && App.player && App.player.mode === 'video' && wrap) {
         var r = wrap.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
-          holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:none;z-index:1;border-radius:20px;background:#000';
+          holder.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;overflow:hidden;pointer-events:auto;z-index:1;border-radius:20px;background:#000';
           var el = document.getElementById('yt-player');
           if (el) { el.style.width = '100%'; el.style.height = '100%'; }
           return;
