@@ -30,8 +30,17 @@
   // by a ~4s timeout: a slow or offline network falls back to the
   // bundled copy below instead of holding the app open. cache:
   // 'no-cache' revalidates past GitHub Pages' max-age=600.
-  function fetchLiveJSON(rel) {
+  // jm-v246: timeout was 4s — music.json is ~3.7 MB, and on an iPhone
+  // (cellular + JSON parse) the live fetch was aborted before it
+  // finished, every boot, so the stale cached catalog (29,118 songs)
+  // won forever and Check now could never fix it. 30s for the
+  // background swap, longer for an explicit refresh. opts.bust adds a
+  // query stamp: iOS Safari largely ignores fetch cache modes, a
+  // changed URL is the only reliable way past its HTTP cache and the
+  // service worker's stale-while-revalidate data cache.
+  function fetchLiveJSON(rel, fopts) {
     if (typeof fetch !== 'function') return Promise.reject(new Error('no fetch'));
+    fopts = fopts || {};
     var ctrl = null;
     var opts = { cache: 'no-cache' };
     try {
@@ -45,9 +54,9 @@
       timer = setTimeout(function () {
         if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } }
         reject(new Error('live data timeout'));
-      }, 4000);
+      }, fopts.timeout || 30000);
     });
-    var req = fetch(LIVE_DATA_BASE + rel, opts).then(function (r) {
+    var req = fetch(LIVE_DATA_BASE + rel + (fopts.bust ? '?t=' + Date.now() : ''), opts).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       return r.json();
     }).then(function (data) {
@@ -521,6 +530,38 @@
         }
         return self._ingest(lr[0], lr[1], lr[2]);
       });
+    });
+  };
+
+  // jm-v246: explicit catalog refresh (Settings "Check now"). Fetches
+  // the live data files cache-busted and swaps them in if they differ.
+  // Before this, Check now on web only re-read the Supabase overlay and
+  // toasted the same stale count — the catalog files were never
+  // refetched. Rejects only when neither music nor women could load.
+  Catalog.prototype.refreshLive = function () {
+    var self = this;
+    function live(rel) {
+      return fetchLiveJSON(rel, { bust: true, timeout: 60000 }).catch(function () { return null; });
+    }
+    return Promise.all([live('music.json'), live('women.json'), live('real-videos.json')]).then(function (lr) {
+      if (!lr[0] && !lr[1]) throw new Error('live catalog unreachable');
+      var before = self.artists.length + '/' + self.songs.length;
+      var keepLyrics = self.lyrics, keepAdmin = self.adminLyrics;
+      // One file failing keeps its current half rather than wiping it:
+      // rebuild that half from what is already ingested is not possible
+      // losslessly, so only swap when both halves arrived; a partial
+      // arrival still proves reachability and reports current counts.
+      var changed = false;
+      if (lr[0] && lr[1]) {
+        var sig = self._signature(lr[0], lr[1], lr[2] || []);
+        self._ingest(lr[0], lr[1], lr[2] || Array.from(self.realVideos || []));
+        self.lyrics = keepLyrics; self.adminLyrics = keepAdmin;
+        changed = (self.artists.length + '/' + self.songs.length) !== before;
+        if (typeof self.onRefresh === 'function') {
+          try { self.onRefresh(); } catch (e) {}
+        }
+      }
+      return { songs: self.songs.length, artists: self.artists.length, changed: changed };
     });
   };
 
